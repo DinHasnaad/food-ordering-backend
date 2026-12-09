@@ -1,4 +1,3 @@
-# food-ordering-backend
 # Food Ordering (working title)
 
 A food ordering website where customers find restaurants near them, order from one restaurant at a time, pay, and follow their order live until it arrives. Restaurant owners manage their own restaurants and menus, and an admin approves them and sets the platform fees.
