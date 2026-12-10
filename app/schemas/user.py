@@ -1,7 +1,8 @@
 # user.py (schemas)
 # Pydantic classes = the shape of the JSON the API accepts and returns.
 # FastAPI checks incoming JSON against these BEFORE our code runs.
-
+import re                                # "regular expressions": search text for patterns
+from pydantic import field_validator     # lets us add our own check to one field
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -11,6 +12,21 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=8)                  # at least 8 characters
     full_name: str = Field(min_length=1, max_length=100)
     phone: str | None = Field(default=None, pattern=r"^07\d{9}$")  # optional UK mobile: 07 + 9 digits
+    
+    # Extra check on the password, run by Pydantic BEFORE our route code.
+    # Each re.search looks for at least one character of that kind.
+    @field_validator("password")
+    @classmethod
+    def password_must_be_strong(cls, value: str) -> str:
+        if not re.search(r"[A-Z]", value):          # A to Z
+            raise ValueError("Password needs an upper case letter")
+        if not re.search(r"[a-z]", value):          # a to z
+            raise ValueError("Password needs a lower case letter")
+        if not re.search(r"[0-9]", value):          # 0 to 9
+            raise ValueError("Password needs a number")
+        if not re.search(r"[^A-Za-z0-9]", value):   # ^ means "NOT": anything not a letter or number
+            raise ValueError("Password needs a special character, e.g. ! or @")
+        return value                                # all checks passed: keep the password
 
 
 # Data we SEND BACK about a user (no password, ever)

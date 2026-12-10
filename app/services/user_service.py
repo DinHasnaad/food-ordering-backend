@@ -24,7 +24,7 @@ class UserService:
 
         # RULE 1: an email can only be registered once
         if self.repo.get_by_email(email) is not None:
-            raise EmailAlreadyUsedError("This email is already registered")
+            raise EmailAlreadyUsedError("Email already used")
 
         # RULE 2: never store the real password, only a hash of it
         hashed = bcrypt.hashpw(data.password.encode(), bcrypt.gensalt()).decode()

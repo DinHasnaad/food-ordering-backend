@@ -4,6 +4,7 @@
 
 import bcrypt
 import pytest
+from pydantic import ValidationError   # the error Pydantic raises when data breaks a rule
 
 from app.schemas.user import UserCreate
 from app.services.user_service import EmailAlreadyUsedError, UserService
@@ -31,7 +32,7 @@ class FakeUserRepository:
 
 # Helper method: builds sign up data so each test doesn't repeat it
 def make_sign_up(email="Sam@Example.com"):
-    return UserCreate(email=email, password="password123", full_name="Sam Taylor", phone="07700900123")
+    return UserCreate(email=email, password="Password123!", full_name="Sam Taylor", phone="07700900123")
 
 
 # Test 1: a new user is saved, and the email is stored in lower case
@@ -48,8 +49,8 @@ def test_sign_up_saves_new_user():
 def test_password_is_hashed_not_stored_as_plain_text():
     service = UserService(FakeUserRepository())
     user = service.sign_up(make_sign_up())
-    assert user.hashed_password != "password123"
-    assert bcrypt.checkpw(b"password123", user.hashed_password.encode())
+    assert user.hashed_password != "Password123!"
+    assert bcrypt.checkpw(b"Password123!", user.hashed_password.encode())
 
 
 # Test 3: signing up twice with the same email raises our error and saves nothing new
@@ -72,7 +73,13 @@ def test_new_sign_up_is_a_customer():
 # UserCreate has no role field, so Pydantic ignores it.
 def test_cannot_choose_own_role_at_sign_up():
     service = UserService(FakeUserRepository())
-    data = UserCreate(email="sneaky@example.com", password="password123",
+    data = UserCreate(email="sneaky@example.com", password="Password123!",
                       full_name="Sneaky", role="admin")
     user = service.sign_up(data)
     assert user.role == "customer"
+
+# Test 6: a weak password (no capital letter, no special character) is refused
+# before it ever reaches the service
+def test_weak_password_is_rejected():
+    with pytest.raises(ValidationError):
+        UserCreate(email="sam@example.com", password="password123", full_name="Sam Taylor")
