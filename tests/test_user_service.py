@@ -1,0 +1,62 @@
+# test_user_service.py
+# Tests the UserService RULES using a FAKE repository.
+# No PostgreSQL is used: users are kept in a normal Python list.
+
+import bcrypt
+import pytest
+
+from app.schemas.user import UserCreate
+from app.services.user_service import EmailAlreadyUsedError, UserService
+
+
+# A fake repository with the same method names the service uses
+# (get_by_email and add), but it stores users in a list instead of a table.
+class FakeUserRepository:
+    def __init__(self):
+        self.users = []          # our pretend "users" table
+
+    # Look through the list for a matching email
+    def get_by_email(self, email):
+        for user in self.users:
+            if user.email == email:
+                return user
+        return None
+
+    # "Save" the user: give it an id and add it to the list
+    def add(self, user):
+        user.id = len(self.users) + 1
+        self.users.append(user)
+        return user
+
+
+# Helper method: builds sign up data so each test doesn't repeat it
+def make_sign_up(email="Sam@Example.com"):
+    return UserCreate(email=email, password="password123", full_name="Sam Taylor", phone="07700900123")
+
+
+# Test 1: a new user is saved, and the email is stored in lower case
+def test_sign_up_saves_new_user():
+    repo = FakeUserRepository()
+    service = UserService(repo)            # give the service the FAKE repository
+    user = service.sign_up(make_sign_up())
+    assert user.id == 1
+    assert len(repo.users) == 1
+    assert user.email == "sam@example.com"
+
+
+# Test 2: the real password is never stored, only a hash that matches it
+def test_password_is_hashed_not_stored_as_plain_text():
+    service = UserService(FakeUserRepository())
+    user = service.sign_up(make_sign_up())
+    assert user.hashed_password != "password123"
+    assert bcrypt.checkpw(b"password123", user.hashed_password.encode())
+
+
+# Test 3: signing up twice with the same email raises our error and saves nothing new
+def test_same_email_twice_is_rejected():
+    repo = FakeUserRepository()
+    service = UserService(repo)
+    service.sign_up(make_sign_up())
+    with pytest.raises(EmailAlreadyUsedError):
+        service.sign_up(make_sign_up(email="sam@example.com"))
+    assert len(repo.users) == 1
