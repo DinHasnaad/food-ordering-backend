@@ -18,6 +18,11 @@ class User(Base):
     # server_default means PostgreSQL fills in "customer" if nothing is given,
     # so every sign up (and every existing user) becomes a customer.
     role = Column(String(20), nullable=False, server_default="customer")
+    # Delivery address, filled in on the Profile page and used at checkout.
+    # nullable=True because a new customer hasn't entered one yet.
+    address_line = Column(String(200), nullable=True)   # e.g. "Flat 3, 18 Example Street"
+    city = Column(String(100), nullable=True)            # e.g. "London"
+    postcode = Column(String(8), nullable=True)          # e.g. "E1 6AN" (max 8 with the space)
 
 # The only roles allowed in this app (used later to lock endpoints to a role)
 ALLOWED_ROLES = ("customer", "restaurant_owner", "admin")

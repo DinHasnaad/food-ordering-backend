@@ -8,6 +8,7 @@ import jwt                                                  # to open the token 
 from app.config import settings                             # secret key needed to open it
 from app.services.user_service import WrongLoginError
 from pydantic import ValidationError   # the error Pydantic raises when data breaks a rule
+from app.schemas.user import UserUpdate
 
 from app.schemas.user import UserCreate
 from app.services.user_service import EmailAlreadyUsedError, UserService
@@ -30,6 +31,17 @@ class FakeUserRepository:
     def add(self, user):
         user.id = len(self.users) + 1
         self.users.append(user)
+        return user
+
+        # Find a user in the list by id
+    def get_by_id(self, item_id):
+        for user in self.users:
+            if user.id == item_id:
+                return user
+        return None
+
+    # "Save" changes: the object in the list was already changed, so just return it
+    def update(self, user):
         return user
 
 
@@ -110,3 +122,29 @@ def test_log_in_with_unknown_email_fails():
     service = UserService(FakeUserRepository())
     with pytest.raises(WrongLoginError):
         service.log_in("nobody@example.com", "Password123!")
+
+
+# Test 10: a customer can view their own profile
+def test_view_profile():
+    service = UserService(FakeUserRepository())
+    service.sign_up(make_sign_up())
+    user = service.get_profile(1)
+    assert user.email == "sam@example.com"
+
+
+# Test 11: a good update changes name, phone and address, but never the email
+def test_update_profile():
+    service = UserService(FakeUserRepository())
+    service.sign_up(make_sign_up())
+    data = UserUpdate(full_name="Sam T", phone="07700900999",
+                      address_line="Flat 3, 18 Example Street", city="London", postcode="e1 6an")
+    user = service.update_profile(1, data)
+    assert user.full_name == "Sam T"
+    assert user.postcode == "E1 6AN"              # saved in capitals
+    assert user.email == "sam@example.com"        # unchanged
+
+
+# Test 12: a bad phone number is refused by the UserUpdate rules
+def test_update_profile_with_bad_phone_is_rejected():
+    with pytest.raises(ValidationError):
+        UserUpdate(full_name="Sam Taylor", phone="123")
