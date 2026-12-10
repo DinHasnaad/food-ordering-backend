@@ -1,6 +1,8 @@
-# Food Ordering (SnackTrack)
+# SnackTrack
 
-A food ordering website where customers find restaurants near them, order from one restaurant at a time, pay, and follow their order live until it arrives. Restaurant owners manage their own restaurants and menus, and an admin approves them and sets the platform fees.
+*Every restaurant, every cuisine, tracked to your door.*
+
+SnackTrack is a food ordering website, aimed at quick food and snacks, where customers find restaurants near them, order from one restaurant at a time, pay, and follow their order live until it arrives. Restaurant owners manage their own restaurants and menus, and an admin approves them and sets the platform fees.
 
 This repo is the **backend** (FastAPI + PostgreSQL). The frontend lives in [food-ordering-frontend](https://github.com/DinHasnaad/food-ordering-frontend).
 
@@ -9,9 +11,10 @@ This repo is the **backend** (FastAPI + PostgreSQL). The frontend lives in [food
 - Find restaurants by browser location or postcode, filtered by cuisine
 - Browse menus without an account; sign up or log in (email or Google) only when ordering
 - Dish sizes (for example Small, Medium, Large pizza) and food labels: Vegetarian, Non-veg, Vegan, Halal and Non-halal
-- Cart (one restaurant at a time), checkout with a clear price breakup, mock payment
+- Allergen information on every dish (the 14 UK allergens, such as nuts, seafood and egg) and a "free from" filter
+- Cart (one restaurant at a time), checkout with a clear price breakup, test card payment
 - Order status moved along automatically by Kafka: Placed, Paid, Preparing, Out for delivery, Delivered
-- **Live delivery countdown** on My orders
+- **Live delivery countdown** on My orders, worked out from each dish's prep time (set by the restaurant) plus pickup and travel time
 - Ratings: 1 to 5 stars after delivery
 - Three roles: customer, restaurant owner and admin
 - Deployed on AWS (EC2, RDS, S3) with Terraform
@@ -21,7 +24,7 @@ This repo is the **backend** (FastAPI + PostgreSQL). The frontend lives in [food
 1. Anyone can open the website and browse; no account is needed to look around.
 2. The home page shows a search bar. As the customer types their postcode, matching postcodes appear and they pick the right one (or they allow the browser to use their location instead).
 3. Restaurants that deliver to that area are listed, nearest first, with cuisine filters.
-4. The customer opens a restaurant, sees the menu with sizes and diet and halal labels, and presses Add to cart.
+4. The customer opens a restaurant, sees the menu with sizes, diet and halal labels and allergens, and presses Add to cart.
 5. If they are not logged in, they sign up or log in (email or Google) and come straight back with the dish in the cart.
 6. At checkout their address and phone are filled in from their profile, and they see the full price breakup.
 7. They pay with a test (fake) payment and see a green "Order confirmed" banner.
@@ -30,10 +33,10 @@ This repo is the **backend** (FastAPI + PostgreSQL). The frontend lives in [food
 
 ## Known limitations
 
-- **Fake payment.** No real card is taken; a test payment service says yes or no, so the full flow can be shown safely.
+- **Test payment only.** No real card is taken; a test payment service says yes or no, so the full flow can be shown safely. Cash on delivery is deliberately not offered, because it is open to fake orders.
 - **Postcode, not full address.** The search suggests full postcodes (free, from postcodes.io). Picking a house number and street needs paid Royal Mail address data, so the delivery address is typed in once and kept on the profile.
 - **The restaurant is simulated.** A background process moves each order from Preparing to Delivered, so no real restaurant or driver is involved.
-- **Demo timings.** The countdown runs in about 2 minutes so a whole order can be shown in the demo; real delivery times would be 30 to 45 minutes.
+- **Estimated times.** The countdown is an estimate from prep time, pickup and distance, not live traffic. In the demo a speed setting runs the clock faster so a whole order fits in about 2 minutes.
 - **No live driver map.** The customer sees the countdown and status, not a moving driver.
 - **Location needs a secure address.** Browsers only share location on https or localhost, so on a plain http server only the postcode search works.
 - **Internet needed for postcodes.** If postcodes.io is down, the search shows a friendly message instead of failing.
@@ -56,9 +59,9 @@ This repo is the **backend** (FastAPI + PostgreSQL). The frontend lives in [food
 | Epic | What it covers |
 | --- | --- |
 | 1. Sign up, login and profile | accounts, login, roles |
-| 2. Restaurants and menus | location, restaurants, menus, sizes, labels, search, ratings |
+| 2. Restaurants and menus | location, restaurants, menus, sizes, labels, allergens, search, ratings |
 | 3. Checkout | cart, orders, price breakup, payment, live status and countdown |
-| 4. Restaurant owner and admin | owner tools, dish photos, approvals, platform fees |
+| 4. Restaurant owner and admin | owner tools (menus, prices, prep times, allergens, photos), approvals, platform fees |
 | 5. AWS deployment | safe AWS setup, Terraform, deploy |
 
 ## Sprints
@@ -67,7 +70,7 @@ This repo is the **backend** (FastAPI + PostgreSQL). The frontend lives in [food
 | --- | --- | --- |
 | 1 | Customer can sign up and browse | 9 to 16 Dec 2026 |
 | 2 | Customer can order and pay | 17 to 24 Dec 2026 |
-| 3 | Owner, admin and AWS | 4 to 5 Jan 2027 |
+| 3 | Owner, admin and AWS | 25 Dec 2026 to 5 Jan 2027 |
 
 Every story is a GitHub issue with acceptance criteria, an epic label and a sprint milestone. See the [issues](https://github.com/DinHasnaad/food-ordering-backend/issues) and [milestones](https://github.com/DinHasnaad/food-ordering-backend/milestones).
 
