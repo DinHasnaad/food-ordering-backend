@@ -6,8 +6,19 @@ from fastapi import FastAPI
 from app.routers import users
 from app.routers import admin
 from app.routers import profile
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(title="SnackTrack API")
+
+# CORS: which websites may call this API from a browser.
+# Our React site runs on port 5173 on the laptop. On AWS we'll add its real address here.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,       # allow the login token to be sent
+    allow_methods=["*"],          # GET, POST, PUT, DELETE...
+    allow_headers=["*"],          # e.g. the Authorization header with the token
+)
 
 # Add the /api/auth routes from routers/users.py
 app.include_router(users.router)
