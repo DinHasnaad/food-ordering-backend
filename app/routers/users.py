@@ -12,6 +12,7 @@ from app.services.user_service import EmailAlreadyUsedError, UserService
 from fastapi.security import OAuth2PasswordRequestForm   # standard login form: username + password
 from app.schemas.user import Token
 from app.services.user_service import WrongLoginError
+from app.dependencies import get_current_user
 
 # All routes in this file start with /api/auth and appear under "Auth" in /docs
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -45,3 +46,9 @@ def login(form: OAuth2PasswordRequestForm = Depends(), service: UserService = De
         # 401 = "Unauthorized": we don't know who you are
         raise HTTPException(status_code=401, detail=str(error))
     return Token(access_token=token)
+
+# GET /api/auth/me -> any logged-in user. Returns the id and role from their token.
+# No token or a bad token -> 401 (get_current_user handles that)
+@router.get("/me")
+def me(user: dict = Depends(get_current_user)):
+    return user
