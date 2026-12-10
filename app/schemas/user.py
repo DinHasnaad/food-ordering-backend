@@ -39,8 +39,21 @@ class UserOut(BaseModel):
     full_name: str
     phone: str | None
     role: str  # "customer", "restaurant_owner" or "admin"
+    address_line: str | None = None   # None until the customer fills it in
+    city: str | None = None
+    postcode: str | None = None
 
     # What we SEND BACK after a successful log in
 class Token(BaseModel):
     access_token: str              # the JWT itself
     token_type: str = "bearer"     # standard name: "send it as 'Bearer <token>'"
+
+# Data the browser SENDS when the customer presses Save on the Profile page.
+# There is NO email field: email is the login, so it can't be changed here.
+# If someone sends "email" anyway, Pydantic simply ignores it.
+class UserUpdate(BaseModel):
+    full_name: str = Field(min_length=2, max_length=100)                 # same rule as #9 says
+    phone: str | None = Field(default=None, pattern=r"^07\d{9}$")        # UK mobile, same as sign up
+    address_line: str | None = Field(default=None, max_length=200)
+    city: str | None = Field(default=None, max_length=100)
+    postcode: str | None = Field(default=None, max_length=8)

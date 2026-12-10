@@ -7,6 +7,7 @@ import bcrypt                              # library that hashes passwords
 from app.models.user import User
 from app.schemas.user import UserCreate
 from app.security import create_access_token, verify_password
+from app.schemas.user import UserUpdate
 
 
 # Our own error type, so the route can turn it into a 400 message
@@ -17,6 +18,9 @@ class EmailAlreadyUsedError(Exception):
 class WrongLoginError(Exception):
     pass
 
+# Raised when the user id from the token no longer exists (e.g. account deleted)
+class UserNotFoundError(Exception):
+    pass
 
 class UserService:
     # The service is GIVEN a repository (real one in the app, fake one in tests)
@@ -58,3 +62,23 @@ class UserService:
 
         # Everything is correct: make a token holding the user's id and role
         return create_access_token(user.id, user.role)
+
+        # View profile: find the user by the id that came from their token
+    def get_profile(self, user_id: int) -> User:
+        user = self.repo.get_by_id(user_id)
+        if user is None:
+            raise UserNotFoundError("User not found")
+        return user
+
+    # Edit profile: change name, phone and address. Email is never changed here.
+    def update_profile(self, user_id: int, data: UserUpdate) -> User:
+        user = self.get_profile(user_id)          # reuse the method above (raises if missing)
+
+        user.full_name = data.full_name
+        user.phone = data.phone
+        user.address_line = data.address_line
+        user.city = data.city
+        # Save postcodes in capitals so "e1 6an" and "E1 6AN" are the same
+        user.postcode = data.postcode.upper() if data.postcode else None
+
+        return self.repo.update(user)             # repository saves the changes
