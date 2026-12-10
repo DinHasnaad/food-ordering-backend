@@ -1,0 +1,32 @@
+# users.py (routes)
+# Routes only: receive the request, call the service, return the answer.
+# No rules and no SQL in here.
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.repositories.user_repository import UserRepository
+from app.schemas.user import UserCreate, UserOut
+from app.services.user_service import EmailAlreadyUsedError, UserService
+
+# All routes in this file start with /api/auth and appear under "Auth" in /docs
+router = APIRouter(prefix="/api/auth", tags=["Auth"])
+
+
+# Dependency: builds the service for each request.
+# get_db gives a database session -> UserRepository uses it -> UserService uses the repository
+def get_user_service(db: Session = Depends(get_db)) -> UserService:
+    return UserService(UserRepository(db))
+
+
+# POST /api/auth/signup
+# FastAPI checks the JSON against UserCreate first (bad email or short password = 422 error).
+# response_model=UserOut means the password hash is never sent back.
+@router.post("/signup", response_model=UserOut, status_code=201)
+def signup(data: UserCreate, service: UserService = Depends(get_user_service)):
+    try:
+        return service.sign_up(data)
+    except EmailAlreadyUsedError as error:
+        # Turn the service's error into a 400 response the frontend can show
+        raise HTTPException(status_code=400, detail=str(error))
