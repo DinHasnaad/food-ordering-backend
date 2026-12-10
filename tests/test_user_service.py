@@ -60,3 +60,19 @@ def test_same_email_twice_is_rejected():
     with pytest.raises(EmailAlreadyUsedError):
         service.sign_up(make_sign_up(email="sam@example.com"))
     assert len(repo.users) == 1
+
+# Test 4: every new sign up gets the "customer" role
+def test_new_sign_up_is_a_customer():
+    service = UserService(FakeUserRepository())
+    user = service.sign_up(make_sign_up())
+    assert user.role == "customer"
+
+
+# Test 5: someone can't make themselves admin by sending "role": "admin".
+# UserCreate has no role field, so Pydantic ignores it.
+def test_cannot_choose_own_role_at_sign_up():
+    service = UserService(FakeUserRepository())
+    data = UserCreate(email="sneaky@example.com", password="password123",
+                      full_name="Sneaky", role="admin")
+    user = service.sign_up(data)
+    assert user.role == "customer"

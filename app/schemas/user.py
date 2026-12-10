@@ -22,3 +22,4 @@ class UserOut(BaseModel):
     email: EmailStr
     full_name: str
     phone: str | None
+    role: str  # "customer", "restaurant_owner" or "admin"
