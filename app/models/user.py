@@ -13,3 +13,11 @@ class User(Base):
     phone = Column(String(11), nullable=True)
     google_id = Column(String(255), unique=True, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    
+    # Who this person is: "customer", "restaurant_owner" or "admin".
+    # server_default means PostgreSQL fills in "customer" if nothing is given,
+    # so every sign up (and every existing user) becomes a customer.
+    role = Column(String(20), nullable=False, server_default="customer")
+
+# The only roles allowed in this app (used later to lock endpoints to a role)
+ALLOWED_ROLES = ("customer", "restaurant_owner", "admin")

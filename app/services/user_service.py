@@ -35,5 +35,6 @@ class UserService:
             hashed_password=hashed,
             full_name=data.full_name,
             phone=data.phone,
+            role="customer",  # every sign up is a customer; never taken from the request
         )
         return self.repo.add(user)
