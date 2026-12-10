@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     db_host: str = "localhost"
     db_port: int = 5432
     db_name: str
+    # Settings for login tokens (JWT), read from .env
+    jwt_secret_key: str                 # secret used to sign tokens; never put it on GitHub
+    jwt_algorithm: str = "HS256"        # the signing method
+    access_token_minutes: int = 15      # how long a login token lasts
 
     model_config = SettingsConfigDict(env_file=".env")
 

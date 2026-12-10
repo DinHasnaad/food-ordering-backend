@@ -6,10 +6,15 @@ import bcrypt                              # library that hashes passwords
 
 from app.models.user import User
 from app.schemas.user import UserCreate
+from app.security import create_access_token, verify_password
 
 
 # Our own error type, so the route can turn it into a 400 message
 class EmailAlreadyUsedError(Exception):
+    pass
+
+# Raised when the email OR password is wrong (we never say which one)
+class WrongLoginError(Exception):
     pass
 
 
@@ -38,3 +43,18 @@ class UserService:
             role="customer",  # every sign up is a customer; never taken from the request
         )
         return self.repo.add(user)
+
+        # Log in: check the email and password, then return a JWT access token
+    def log_in(self, email: str, password: str) -> str:
+        user = self.repo.get_by_email(email.lower())   # emails are saved in lower case
+
+        # RULE: one message for every failure, so an attacker can't tell
+        # whether the email exists or only the password was wrong.
+        #   user is None                 -> no account with this email
+        #   user.hashed_password is None -> account made with Google (no password)
+        #   verify_password(...) False   -> wrong password
+        if user is None or user.hashed_password is None or not verify_password(password, user.hashed_password):
+            raise WrongLoginError("Wrong email or password")
+
+        # Everything is correct: make a token holding the user's id and role
+        return create_access_token(user.id, user.role)
