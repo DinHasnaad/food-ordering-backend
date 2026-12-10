@@ -4,6 +4,9 @@
 
 import bcrypt
 import pytest
+import jwt                                                  # to open the token and look inside
+from app.config import settings                             # secret key needed to open it
+from app.services.user_service import WrongLoginError
 from pydantic import ValidationError   # the error Pydantic raises when data breaks a rule
 
 from app.schemas.user import UserCreate
@@ -83,3 +86,27 @@ def test_cannot_choose_own_role_at_sign_up():
 def test_weak_password_is_rejected():
     with pytest.raises(ValidationError):
         UserCreate(email="sam@example.com", password="password123", full_name="Sam Taylor")
+
+# Test 7: correct email and password -> a token holding the user's id and role
+def test_log_in_with_correct_password_gives_token():
+    service = UserService(FakeUserRepository())
+    service.sign_up(make_sign_up())                          # Sam signs up first
+    token = service.log_in("sam@example.com", "Password123!")
+    # Open the token with our secret key and check what's inside
+    payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
+    assert payload["sub"] == "1"
+    assert payload["role"] == "customer"
+
+# Test 8: right email, wrong password -> WrongLoginError
+def test_log_in_with_wrong_password_fails():
+    service = UserService(FakeUserRepository())
+    service.sign_up(make_sign_up())
+    with pytest.raises(WrongLoginError):
+        service.log_in("sam@example.com", "WrongPassword1!")
+
+
+# Test 9: email nobody signed up with -> the SAME WrongLoginError
+def test_log_in_with_unknown_email_fails():
+    service = UserService(FakeUserRepository())
+    with pytest.raises(WrongLoginError):
+        service.log_in("nobody@example.com", "Password123!")

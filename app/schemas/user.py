@@ -39,3 +39,8 @@ class UserOut(BaseModel):
     full_name: str
     phone: str | None
     role: str  # "customer", "restaurant_owner" or "admin"
+
+    # What we SEND BACK after a successful log in
+class Token(BaseModel):
+    access_token: str              # the JWT itself
+    token_type: str = "bearer"     # standard name: "send it as 'Bearer <token>'"

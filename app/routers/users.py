@@ -9,6 +9,9 @@ from app.database import get_db
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import UserCreate, UserOut
 from app.services.user_service import EmailAlreadyUsedError, UserService
+from fastapi.security import OAuth2PasswordRequestForm   # standard login form: username + password
+from app.schemas.user import Token
+from app.services.user_service import WrongLoginError
 
 # All routes in this file start with /api/auth and appear under "Auth" in /docs
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -30,3 +33,15 @@ def signup(data: UserCreate, service: UserService = Depends(get_user_service)):
     except EmailAlreadyUsedError as error:
         # Turn the service's error into a 400 response the frontend can show
         raise HTTPException(status_code=400, detail=str(error))
+
+# POST /api/auth/login
+# OAuth2PasswordRequestForm expects form fields called "username" and "password".
+# We put the EMAIL in "username" (that's the OAuth2 standard name, we can't rename it).
+@router.post("/login", response_model=Token)
+def login(form: OAuth2PasswordRequestForm = Depends(), service: UserService = Depends(get_user_service)):
+    try:
+        token = service.log_in(form.username, form.password)
+    except WrongLoginError as error:
+        # 401 = "Unauthorized": we don't know who you are
+        raise HTTPException(status_code=401, detail=str(error))
+    return Token(access_token=token)
