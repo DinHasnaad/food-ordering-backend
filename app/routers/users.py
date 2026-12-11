@@ -13,6 +13,8 @@ from fastapi.security import OAuth2PasswordRequestForm   # standard login form: 
 from app.schemas.user import Token
 from app.services.user_service import WrongLoginError
 from app.dependencies import get_current_user
+from app.schemas.user import GoogleLogin
+from app.google_auth import verify_google_token
 
 # All routes in this file start with /api/auth and appear under "Auth" in /docs
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -52,3 +54,16 @@ def login(form: OAuth2PasswordRequestForm = Depends(), service: UserService = De
 @router.get("/me")
 def me(user: dict = Depends(get_current_user)):
     return user
+
+# POST /api/auth/google
+# The browser sends the token Google gave it. We check it with Google,
+# then log in (or create) the customer and return OUR token, like /login does.
+@router.post("/google", response_model=Token)
+def google_login(data: GoogleLogin, service: UserService = Depends(get_user_service)):
+    try:
+        google_info = verify_google_token(data.credential)
+    except ValueError:
+        # Fake, expired, or made for a different Client ID
+        raise HTTPException(status_code=401, detail="Invalid Google token")
+    token = service.google_log_in(google_info)
+    return Token(access_token=token)

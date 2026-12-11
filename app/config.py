@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     jwt_secret_key: str                 # secret used to sign tokens; never put it on GitHub
     jwt_algorithm: str = "HS256"        # the signing method
     access_token_minutes: int = 15      # how long a login token lasts
+    # Google login: the Client ID from Google Cloud (same one the React Google button uses)
+    google_client_id: str
 
     model_config = SettingsConfigDict(env_file=".env")
 
