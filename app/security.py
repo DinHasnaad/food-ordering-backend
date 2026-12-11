@@ -31,3 +31,8 @@ def create_access_token(user_id: int, role: str) -> str:
     # Sign the payload with our secret key. Anyone can READ a JWT,
     # but nobody can CHANGE it without the secret, or the signature breaks.
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+def read_user_id(access_token: str) -> int:
+    # Open one of OUR access tokens and return the user id inside it ("sub")
+    payload = jwt.decode(access_token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
+    return int(payload["sub"])

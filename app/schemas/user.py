@@ -47,6 +47,7 @@ class UserOut(BaseModel):
 class Token(BaseModel):
     access_token: str              # the JWT itself
     token_type: str = "bearer"     # standard name: "send it as 'Bearer <token>'"
+    refresh_token: str | None = None   # 7-day token used to get a new access token (#8)
 
 # Data the browser SENDS when the customer presses Save on the Profile page.
 # There is NO email field: email is the login, so it can't be changed here.
@@ -59,6 +60,10 @@ class UserUpdate(BaseModel):
     postcode: str | None = Field(default=None, max_length=8)
 
 # Data the browser SENDS after the customer clicks "Sign in with Google".
-# "credential" is the ID token Google gave the browser.
+# "code" is the ID token Google gave the browser.
 class GoogleLogin(BaseModel):
     code: str
+
+# Data the browser SENDS to /api/auth/refresh and /api/auth/logout
+class RefreshRequest(BaseModel):
+    refresh_token: str

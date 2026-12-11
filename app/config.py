@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     jwt_secret_key: str                 # secret used to sign tokens; never put it on GitHub
     jwt_algorithm: str = "HS256"        # the signing method
     access_token_minutes: int = 15      # how long a login token lasts
+    refresh_token_days: int = 7         # how long a refresh token lasts
     # Google login: the Client ID from Google Cloud (same one the React Google button uses)
     google_client_id: str
     # Google login: the Client SECRET (only the backend knows it; never put it on GitHub)
