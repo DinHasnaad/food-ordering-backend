@@ -16,6 +16,10 @@ from app.dependencies import get_current_user
 from app.schemas.user import GoogleLogin
 from app.google_auth import verify_google_token
 from app.google_auth import id_token_from_code
+from app.schemas.user import RefreshRequest
+from app.security import read_user_id
+from app.repositories.refresh_token_repository import RefreshTokenRepository
+from app.services.token_service import InvalidRefreshTokenError, TokenService
 
 # All routes in this file start with /api/auth and appear under "Auth" in /docs
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -25,6 +29,11 @@ router = APIRouter(prefix="/api/auth", tags=["Auth"])
 # get_db gives a database session -> UserRepository uses it -> UserService uses the repository
 def get_user_service(db: Session = Depends(get_db)) -> UserService:
     return UserService(UserRepository(db))
+
+
+# Same idea for refresh tokens: database -> two repositories -> TokenService
+def get_token_service(db: Session = Depends(get_db)) -> TokenService:
+    return TokenService(RefreshTokenRepository(db), UserRepository(db))
 
 
 # POST /api/auth/signup
@@ -42,13 +51,16 @@ def signup(data: UserCreate, service: UserService = Depends(get_user_service)):
 # OAuth2PasswordRequestForm expects form fields called "username" and "password".
 # We put the EMAIL in "username" (that's the OAuth2 standard name, we can't rename it).
 @router.post("/login", response_model=Token)
-def login(form: OAuth2PasswordRequestForm = Depends(), service: UserService = Depends(get_user_service)):
+def login(form: OAuth2PasswordRequestForm = Depends(), service: UserService = Depends(get_user_service),
+          token_service: TokenService = Depends(get_token_service)):
     try:
         token = service.log_in(form.username, form.password)
     except WrongLoginError as error:
         # 401 = "Unauthorized": we don't know who you are
         raise HTTPException(status_code=401, detail=str(error))
-    return Token(access_token=token)
+    # Also give a 7-day refresh token (#8)
+    new_refresh = token_service.create_refresh_token(read_user_id(token))
+    return Token(access_token=token, refresh_token=new_refresh)
 
 # GET /api/auth/me -> any logged-in user. Returns the id and role from their token.
 # No token or a bad token -> 401 (get_current_user handles that)
@@ -60,7 +72,8 @@ def me(user: dict = Depends(get_current_user)):
 # The browser sends the token Google gave it. We check it with Google,
 # then log in (or create) the customer and return OUR token, like /login does.
 @router.post("/google", response_model=Token)
-def google_login(data: GoogleLogin, service: UserService = Depends(get_user_service)):
+def google_login(data: GoogleLogin, service: UserService = Depends(get_user_service),
+                 token_service: TokenService = Depends(get_token_service)):
     try:
         credential = id_token_from_code(data.code)       # swap the code for an ID token
         google_info = verify_google_token(credential)    # then check the ID token as before
@@ -68,4 +81,24 @@ def google_login(data: GoogleLogin, service: UserService = Depends(get_user_serv
         # Fake, expired, or made for a different Client ID
         raise HTTPException(status_code=401, detail="Invalid Google token")
     token = service.google_log_in(google_info)
-    return Token(access_token=token)
+    new_refresh = token_service.create_refresh_token(read_user_id(token))   # same as /login
+    return Token(access_token=token, refresh_token=new_refresh)
+
+
+# POST /api/auth/refresh
+# The browser sends its refresh token and gets a NEW access token + NEW refresh token.
+# The old refresh token stops working (rotation).
+@router.post("/refresh", response_model=Token)
+def refresh(data: RefreshRequest, token_service: TokenService = Depends(get_token_service)):
+    try:
+        access, new_refresh = token_service.refresh(data.refresh_token)
+    except InvalidRefreshTokenError as error:
+        raise HTTPException(status_code=401, detail=str(error))
+    return Token(access_token=access, refresh_token=new_refresh)
+
+
+# POST /api/auth/logout
+# Revokes the refresh token in the database. 204 = "done, nothing to send back".
+@router.post("/logout", status_code=204)
+def logout(data: RefreshRequest, token_service: TokenService = Depends(get_token_service)):
+    token_service.log_out(data.refresh_token)
