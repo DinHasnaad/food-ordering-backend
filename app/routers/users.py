@@ -15,6 +15,7 @@ from app.services.user_service import WrongLoginError
 from app.dependencies import get_current_user
 from app.schemas.user import GoogleLogin
 from app.google_auth import verify_google_token
+from app.google_auth import id_token_from_code
 
 # All routes in this file start with /api/auth and appear under "Auth" in /docs
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -61,7 +62,8 @@ def me(user: dict = Depends(get_current_user)):
 @router.post("/google", response_model=Token)
 def google_login(data: GoogleLogin, service: UserService = Depends(get_user_service)):
     try:
-        google_info = verify_google_token(data.credential)
+        credential = id_token_from_code(data.code)       # swap the code for an ID token
+        google_info = verify_google_token(credential)    # then check the ID token as before
     except ValueError:
         # Fake, expired, or made for a different Client ID
         raise HTTPException(status_code=401, detail="Invalid Google token")

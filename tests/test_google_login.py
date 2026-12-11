@@ -54,8 +54,8 @@ def test_google_links_to_existing_email_account():
 
 
 # Test: a fake token sent to the real route gets 401
-def test_fake_google_token_returns_401():
+def test_fake_google_code_returns_401():
     client = TestClient(app)
-    response = client.post("/api/auth/google", json={"credential": "not-a-real-token"})
+    response = client.post("/api/auth/google", json={"code": "not-a-real-code"})
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid Google token"

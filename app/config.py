@@ -13,7 +13,8 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15      # how long a login token lasts
     # Google login: the Client ID from Google Cloud (same one the React Google button uses)
     google_client_id: str
-
+    # Google login: the Client SECRET (only the backend knows it; never put it on GitHub)
+    google_client_secret: str
     model_config = SettingsConfigDict(env_file=".env")
 
 
