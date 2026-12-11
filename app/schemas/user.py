@@ -61,4 +61,4 @@ class UserUpdate(BaseModel):
 # Data the browser SENDS after the customer clicks "Sign in with Google".
 # "credential" is the ID token Google gave the browser.
 class GoogleLogin(BaseModel):
-    credential: str
+    code: str
