@@ -57,3 +57,8 @@ class UserUpdate(BaseModel):
     address_line: str | None = Field(default=None, max_length=200)
     city: str | None = Field(default=None, max_length=100)
     postcode: str | None = Field(default=None, max_length=8)
+
+# Data the browser SENDS after the customer clicks "Sign in with Google".
+# "credential" is the ID token Google gave the browser.
+class GoogleLogin(BaseModel):
+    credential: str

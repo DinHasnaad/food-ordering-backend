@@ -82,3 +82,27 @@ class UserService:
         user.postcode = data.postcode.upper() if data.postcode else None
 
         return self.repo.update(user)             # repository saves the changes
+
+    # Google log in. google_info = the details from a CHECKED Google token
+    # (email, name, sub). Returns our own JWT access token, the same as log_in.
+    def google_log_in(self, google_info: dict) -> str:
+        email = google_info["email"].lower()
+        user = self.repo.get_by_email(email)
+
+        if user is None:
+            # RULE 1: first time with Google -> create a customer account with NO password
+            user = User(
+                email=email,
+                hashed_password=None,              # Google users don't have a password here
+                full_name=google_info.get("name", email),
+                google_id=google_info["sub"],      # Google's id for this person
+                role="customer",
+            )
+            user = self.repo.add(user)
+        elif user.google_id is None:
+            # RULE 2: this email already signed up normally -> link Google to the SAME account
+            user.google_id = google_info["sub"]
+            user = self.repo.update(user)
+        # RULE 3: returning Google user -> nothing to change, just log them in
+
+        return create_access_token(user.id, user.role)
