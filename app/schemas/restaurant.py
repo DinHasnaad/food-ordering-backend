@@ -36,4 +36,18 @@ class RestaurantMenu(BaseModel):
     cuisine: str
     opening_hours: dict        # the JSONB column, e.g. {"mon": ["08:00", "22:00"], ...}
     delivery_fee: float
+    is_open: bool              # worked out from opening_hours and UK time (#28)
+    open_label: str            # e.g. "Open until 23:00" or "Closed, opens at 11:00"
     sections: list[MenuSection]
+
+
+# One restaurant card on the Home page (GET /api/restaurants)
+class RestaurantCard(BaseModel):
+    id: int
+    name: str
+    cuisine: str
+    description: str | None
+    photo_url: str | None
+    delivery_fee: float
+    is_open: bool
+    open_label: str
