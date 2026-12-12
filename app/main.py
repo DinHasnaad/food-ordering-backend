@@ -25,3 +25,5 @@ app.include_router(users.router)
 
 app.include_router(admin.router)    # /api/admin routes (admins only)
 app.include_router(profile.router)  # /api/users/me (view and edit own profile)
+from app.routers import restaurants
+app.include_router(restaurants.router)  # /api/restaurants (browse menus, no login)
