@@ -1,0 +1,39 @@
+# restaurant.py (schemas)
+# The SHAPE of the data the menu endpoint sends back to the browser.
+# Pydantic checks each field and turns the database rows into JSON.
+
+from pydantic import BaseModel, ConfigDict
+
+
+# One dish on the menu
+class MenuItemOut(BaseModel):
+    # from_attributes=True lets Pydantic read a SQLAlchemy row (item.name)
+    # instead of needing a dictionary (item["name"])
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str | None
+    section: str               # Starters, Mains, Desserts or Drinks
+    price: float               # Numeric in the database, sent as a normal number e.g. 4.99
+    photo_url: str | None
+    diet_type: str             # vegetarian, vegan or non_veg
+    halal_status: str          # halal, non_halal or not_applicable
+    prep_minutes: int          # how long the kitchen needs (feeds the countdown later)
+    is_available: bool         # False = shown greyed out, cannot be added to the cart
+
+
+# One heading on the menu page, e.g. "Mains" and the dishes under it
+class MenuSection(BaseModel):
+    section: str
+    items: list[MenuItemOut]
+
+
+# The whole reply: the restaurant's details plus its menu split into sections
+class RestaurantMenu(BaseModel):
+    id: int
+    name: str
+    cuisine: str
+    opening_hours: dict        # the JSONB column, e.g. {"mon": ["08:00", "22:00"], ...}
+    delivery_fee: float
+    sections: list[MenuSection]
