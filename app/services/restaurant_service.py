@@ -3,7 +3,10 @@
 # it asks the repository, then shapes the answer.
 
 from app.models.menu_item import SECTIONS     # ("Starters", "Mains", "Desserts", "Drinks")
-from app.schemas.restaurant import MenuItemOut, MenuSection, RestaurantMenu
+from datetime import datetime
+
+from app.opening_hours import open_status, uk_now
+from app.schemas.restaurant import MenuItemOut, MenuSection, RestaurantCard, RestaurantMenu
 
 
 # Raised when someone asks for a restaurant id that does not exist.
@@ -18,7 +21,8 @@ class RestaurantService:
         self.restaurant_repo = restaurant_repo
 
     # Build the menu page data for one restaurant
-    def get_menu(self, restaurant_id: int) -> RestaurantMenu:
+    # "now" can be given by a test; normally it is None and we use the UK time right now
+    def get_menu(self, restaurant_id: int, now: datetime | None = None) -> RestaurantMenu:
         # Rule 1: the restaurant must exist
         restaurant = self.restaurant_repo.get_by_id(restaurant_id)
         if restaurant is None:
@@ -43,11 +47,38 @@ class RestaurantService:
 
         # Rule 3: unavailable dishes are KEPT (is_available=False) so the page
         # can show them greyed out as "Sold out" instead of hiding them.
+        # Rule 4: is it open right now? (UK time, see app/opening_hours.py)
+        is_open, open_label = open_status(restaurant.opening_hours, now or uk_now())
+
         return RestaurantMenu(
             id=restaurant.id,
             name=restaurant.name,
             cuisine=restaurant.cuisine,
             opening_hours=restaurant.opening_hours,
             delivery_fee=float(restaurant.delivery_fee),
+            is_open=is_open,
+            open_label=open_label,
             sections=sections,
         )
+
+    # All restaurants as Home page cards, each with its open/closed badge.
+    # (Showing only restaurants that deliver to you, nearest first, comes with #17.)
+    def list_restaurants(self, now: datetime | None = None) -> list[RestaurantCard]:
+        now = now or uk_now()   # "or": use the given time, otherwise UK time right now
+        cards = []
+        for restaurant in self.restaurant_repo.list():
+            is_open, open_label = open_status(restaurant.opening_hours, now)
+            cards.append(
+                RestaurantCard(
+                    id=restaurant.id,
+                    name=restaurant.name,
+                    cuisine=restaurant.cuisine,
+                    description=restaurant.description,
+                    photo_url=restaurant.photo_url,
+                    delivery_fee=float(restaurant.delivery_fee),
+                    is_open=is_open,
+                    open_label=open_label,
+                )
+            )
+        # Rule 5: open restaurants first, then closed ones (sorted keeps the id order inside each group)
+        return sorted(cards, key=lambda card: not card.is_open)

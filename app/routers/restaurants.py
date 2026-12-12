@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.repositories.restaurant_repository import RestaurantRepository
-from app.schemas.restaurant import RestaurantMenu
+from app.schemas.restaurant import RestaurantCard, RestaurantMenu
 from app.services.restaurant_service import RestaurantNotFoundError, RestaurantService
 
 router = APIRouter(prefix="/api/restaurants", tags=["Restaurants"])
@@ -27,3 +27,10 @@ def view_menu(restaurant_id: int,
         return service.get_menu(restaurant_id)
     except RestaurantNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))   # 404 = not found
+
+
+# GET /api/restaurants -> every restaurant as a card, open ones first
+# "" = the prefix on its own, so the address is just /api/restaurants
+@router.get("", response_model=list[RestaurantCard])
+def list_restaurants(service: RestaurantService = Depends(get_restaurant_service)):
+    return service.list_restaurants()
