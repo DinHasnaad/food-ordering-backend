@@ -20,9 +20,15 @@ from app.schemas.user import RefreshRequest
 from app.security import read_user_id
 from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.services.token_service import InvalidRefreshTokenError, TokenService
+from app.login_limiter import LoginLimiter   # NEW (#4)
 
 # All routes in this file start with /api/auth and appear under "Auth" in /docs
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
+
+
+# NEW (#4): ONE limiter for the whole app, made once when the app starts,
+# so it remembers failed logins across requests.
+login_limiter = LoginLimiter(max_failures=5, window_seconds=60)
 
 
 # Dependency: builds the service for each request.
@@ -53,11 +59,20 @@ def signup(data: UserCreate, service: UserService = Depends(get_user_service)):
 @router.post("/login", response_model=Token)
 def login(form: OAuth2PasswordRequestForm = Depends(), service: UserService = Depends(get_user_service),
           token_service: TokenService = Depends(get_token_service)):
+    # NEW (#4): lower case, so "Sam@x.com" and "sam@x.com" count as the same email
+    email = form.username.strip().lower()
+    # NEW (#4): too many wrong passwords for this email in the last minute -> 429, don't even check
+    if login_limiter.is_blocked(email):
+        # 429 = "Too Many Requests"
+        raise HTTPException(status_code=429,
+                            detail="Too many failed tries. Please wait a minute and try again.")
     try:
         token = service.log_in(form.username, form.password)
     except WrongLoginError as error:
+        login_limiter.record_failure(email)   # NEW (#4): count this failure
         # 401 = "Unauthorized": we don't know who you are
         raise HTTPException(status_code=401, detail=str(error))
+    login_limiter.record_success(email)       # NEW (#4): correct login clears the failures
     # Also give a 7-day refresh token (#8)
     new_refresh = token_service.create_refresh_token(read_user_id(token))
     return Token(access_token=token, refresh_token=new_refresh)
