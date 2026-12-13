@@ -51,3 +51,5 @@ class RestaurantCard(BaseModel):
     delivery_fee: float
     is_open: bool
     open_label: str
+    # NEW (#17): miles from the customer, e.g. 0.4. None when we don't know where they are.
+    distance_miles: float | None = None
