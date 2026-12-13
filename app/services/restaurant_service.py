@@ -5,6 +5,7 @@
 from app.models.menu_item import SECTIONS     # ("Starters", "Mains", "Desserts", "Drinks")
 from datetime import datetime
 
+from app.distance import miles_between      # NEW (#17)
 from app.opening_hours import open_status, uk_now
 from app.schemas.restaurant import MenuItemOut, MenuSection, RestaurantCard, RestaurantMenu
 
@@ -62,11 +63,23 @@ class RestaurantService:
         )
 
     # All restaurants as Home page cards, each with its open/closed badge.
-    # (Showing only restaurants that deliver to you, nearest first, comes with #17.)
-    def list_restaurants(self, now: datetime | None = None) -> list[RestaurantCard]:
+    # NEW (#17): if the customer's location is given, only restaurants that
+    # deliver to them are kept, nearest first, with the distance in miles.
+    def list_restaurants(self, now: datetime | None = None,
+                         latitude: float | None = None,
+                         longitude: float | None = None) -> list[RestaurantCard]:
         now = now or uk_now()   # "or": use the given time, otherwise UK time right now
+        # "is not None" (not just "if latitude"), because 0.0 is a real latitude
+        know_location = latitude is not None and longitude is not None
         cards = []
         for restaurant in self.restaurant_repo.list():
+            distance = None
+            if know_location:
+                distance = miles_between(latitude, longitude,
+                                         restaurant.latitude, restaurant.longitude)
+                # Rule 6: skip a restaurant whose delivery radius doesn't reach the customer
+                if distance > restaurant.delivery_radius_miles:
+                    continue   # "continue" = skip to the next restaurant in the loop
             is_open, open_label = open_status(restaurant.opening_hours, now)
             cards.append(
                 RestaurantCard(
@@ -78,7 +91,13 @@ class RestaurantService:
                     delivery_fee=float(restaurant.delivery_fee),
                     is_open=is_open,
                     open_label=open_label,
+                    # round(..., 1) = one decimal place, e.g. 0.43 -> 0.4
+                    distance_miles=round(distance, 1) if distance is not None else None,
                 )
             )
-        # Rule 5: open restaurants first, then closed ones (sorted keeps the id order inside each group)
+        # Rule 7: nearest first (only when we know the location)
+        if know_location:
+            cards = sorted(cards, key=lambda card: card.distance_miles)
+        # Rule 5: open restaurants first, then closed ones.
+        # sorted keeps the order inside each group, so each group stays nearest first.
         return sorted(cards, key=lambda card: not card.is_open)

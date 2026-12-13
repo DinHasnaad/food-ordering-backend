@@ -30,7 +30,11 @@ def view_menu(restaurant_id: int,
 
 
 # GET /api/restaurants -> every restaurant as a card, open ones first
+# NEW (#17): GET /api/restaurants?lat=51.54&lng=-0.14 -> only restaurants that
+# deliver to that location, nearest first, each with distance_miles.
+# lat and lng are optional ("= None"), so the old address still works.
 # "" = the prefix on its own, so the address is just /api/restaurants
 @router.get("", response_model=list[RestaurantCard])
-def list_restaurants(service: RestaurantService = Depends(get_restaurant_service)):
-    return service.list_restaurants()
+def list_restaurants(lat: float | None = None, lng: float | None = None,
+                     service: RestaurantService = Depends(get_restaurant_service)):
+    return service.list_restaurants(latitude=lat, longitude=lng)
