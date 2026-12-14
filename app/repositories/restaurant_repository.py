@@ -55,3 +55,12 @@ class RestaurantRepository(BaseRepository):
             .order_by(MenuItem.id)
         )
         return self.db.scalars(query).all()
+
+    # NEW (#15): ONE dish with its sizes, for the cart. None if not found.
+    def get_menu_item(self, menu_item_id: int):
+        query = (
+            select(MenuItem)
+            .where(MenuItem.id == menu_item_id)
+            .options(selectinload(MenuItem.sizes))
+        )
+        return self.db.scalars(query).first()
