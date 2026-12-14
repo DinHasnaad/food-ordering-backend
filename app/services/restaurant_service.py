@@ -3,6 +3,7 @@
 # it asks the repository, then shapes the answer.
 
 from app.models.menu_item import SECTIONS     # ("Starters", "Mains", "Desserts", "Drinks")
+from app.models.menu_item import DIET_TYPES, HALAL_STATUSES   # NEW (#37): the allowed filter values
 from app.models.allergen import UK_ALLERGENS  # NEW (#55): the 14 allowed allergen names
 from datetime import datetime
 
@@ -23,6 +24,12 @@ class UnknownAllergenError(Exception):
     pass
 
 
+# NEW (#37): raised when diet or halal is not one of the allowed values.
+# The router turns it into a 400.
+class UnknownFilterError(Exception):
+    pass
+
+
 class RestaurantService:
     # The repository is passed in, so a test can pass a fake one instead
     def __init__(self, restaurant_repo):
@@ -31,8 +38,10 @@ class RestaurantService:
     # Build the menu page data for one restaurant
     # "now" can be given by a test; normally it is None and we use the UK time right now
     # NEW (#55): free_from = allergens the customer can't eat, e.g. ["peanuts", "milk"]
+    # NEW (#37): diet = "vegetarian", "vegan" or "non_veg"; halal = "halal" or "non_halal"
     def get_menu(self, restaurant_id: int, now: datetime | None = None,
-                 free_from: list[str] | None = None) -> RestaurantMenu:
+                 free_from: list[str] | None = None,
+                 diet: str | None = None, halal: str | None = None) -> RestaurantMenu:
         # Rule 1: the restaurant must exist
         restaurant = self.restaurant_repo.get_by_id(restaurant_id)
         if restaurant is None:
@@ -44,6 +53,12 @@ class RestaurantService:
             if name not in UK_ALLERGENS:
                 raise UnknownAllergenError(f"Unknown allergen: {name}")
 
+        # NEW Rule 8 (#37): diet must be one of the 3 diet types, halal must be "halal" or "non_halal"
+        if diet is not None and diet not in DIET_TYPES:
+            raise UnknownFilterError(f"Unknown diet: {diet}")
+        if halal is not None and halal not in ("halal", "non_halal"):
+            raise UnknownFilterError(f"Unknown halal filter: {halal}")
+
         # Get all its dishes (available and unavailable), with their sizes and allergens
         items = self.restaurant_repo.get_menu_items(restaurant_id)
 
@@ -51,6 +66,18 @@ class RestaurantService:
         # any(...) is True if at least one of the dish's allergens is in the list.
         items = [item for item in items
                  if not any(allergen.name in free_from for allergen in item.allergens)]
+
+        # NEW Rule 9 (#37): diet filter keeps only dishes of that diet type
+        if diet is not None:
+            items = [item for item in items if item.diet_type == diet]
+
+        # NEW Rule 10 (#37): halal filter. "halal" keeps halal dishes AND meat-free ones
+        # (not_applicable), because meat-free food is fine for someone who eats halal.
+        # "non_halal" keeps only non-halal dishes.
+        if halal == "halal":
+            items = [item for item in items if item.halal_status in ("halal", "not_applicable")]
+        elif halal == "non_halal":
+            items = [item for item in items if item.halal_status == "non_halal"]
 
         # Rule 2: group dishes under their section, always in the order
         # Starters, Mains, Desserts, Drinks. Skip a section with no dishes.

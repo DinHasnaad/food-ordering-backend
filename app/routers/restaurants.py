@@ -9,6 +9,7 @@ from app.database import get_db
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.schemas.restaurant import RestaurantCard, RestaurantMenu
 from app.services.restaurant_service import RestaurantNotFoundError, RestaurantService, UnknownAllergenError
+from app.services.restaurant_service import UnknownFilterError   # NEW (#37)
 
 router = APIRouter(prefix="/api/restaurants", tags=["Restaurants"])
 
@@ -21,19 +22,23 @@ def get_restaurant_service(db: Session = Depends(get_db)) -> RestaurantService:
 
 # GET /api/restaurants/1/menu -> the menu of restaurant 1, grouped into sections
 # NEW (#55): GET /api/restaurants/1/menu?free_from=peanuts,milk -> hides dishes with peanuts or milk
+# NEW (#37): GET /api/restaurants/1/menu?diet=non_veg&halal=halal -> only halal non-veg dishes
 @router.get("/{restaurant_id}/menu", response_model=RestaurantMenu)
 def view_menu(restaurant_id: int, free_from: str | None = None,
+              diet: str | None = None, halal: str | None = None,
               service: RestaurantService = Depends(get_restaurant_service)):
     # "peanuts, milk" -> ["peanuts", "milk"] (split at the commas, trim spaces, lower case)
     names = []
     if free_from:
         names = [name.strip().lower() for name in free_from.split(",")]
     try:
-        return service.get_menu(restaurant_id, free_from=names)
+        return service.get_menu(restaurant_id, free_from=names, diet=diet, halal=halal)
     except RestaurantNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))   # 404 = not found
     except UnknownAllergenError as error:
         raise HTTPException(status_code=400, detail=str(error))   # NEW: 400 = bad request
+    except UnknownFilterError as error:
+        raise HTTPException(status_code=400, detail=str(error))   # NEW (#37): 400 = bad request
 
 
 # GET /api/restaurants -> every restaurant as a card, open ones first
