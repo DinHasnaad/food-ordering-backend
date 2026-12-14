@@ -5,6 +5,22 @@
 from pydantic import BaseModel, ConfigDict
 
 
+# NEW (#53): one size of a dish, e.g. Large for £5.49 (from menu_item_sizes)
+class SizeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int                    # the cart will send this size_id later (#15)
+    name: str
+    price: float
+
+
+# NEW (#55): one allergen of a dish, e.g. {"name": "milk"}
+class AllergenOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+
+
 # One dish on the menu
 class MenuItemOut(BaseModel):
     # from_attributes=True lets Pydantic read a SQLAlchemy row (item.name)
@@ -21,6 +37,8 @@ class MenuItemOut(BaseModel):
     halal_status: str          # halal, non_halal or not_applicable
     prep_minutes: int          # how long the kitchen needs (feeds the countdown later)
     is_available: bool         # False = shown greyed out, cannot be added to the cart
+    sizes: list[SizeOut] = []           # NEW (#53): [] = one size only, use "price"
+    allergens: list[AllergenOut] = []   # NEW (#55): [] = no allergens
 
 
 # One heading on the menu page, e.g. "Mains" and the dishes under it
@@ -34,6 +52,8 @@ class RestaurantMenu(BaseModel):
     id: int
     name: str
     cuisine: str
+    address_line: str          # NEW: shown at the top of the menu page (frontend #3)
+    postcode: str              # NEW
     opening_hours: dict        # the JSONB column, e.g. {"mon": ["08:00", "22:00"], ...}
     delivery_fee: float
     is_open: bool              # worked out from opening_hours and UK time (#28)

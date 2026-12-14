@@ -3,7 +3,7 @@
 # It follows the BaseRepository contract (the 5 methods) and adds get_menu_items.
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload   # NEW (#53, #55): selectinload
 
 from app.models.menu_item import MenuItem
 from app.models.restaurant import Restaurant
@@ -44,10 +44,14 @@ class RestaurantRepository(BaseRepository):
     # EXTRA method for restaurants only:
     # SELECT * FROM menu_items WHERE restaurant_id = ? ORDER BY id
     # Returns every dish of one restaurant, including unavailable ones.
+    # NEW (#53, #55): selectinload loads ALL the dishes' sizes in ONE extra query
+    # and ALL their allergens in ONE more, instead of one query per dish
+    # (that slow "one query per row" problem is called N+1).
     def get_menu_items(self, restaurant_id: int):
         query = (
             select(MenuItem)
             .where(MenuItem.restaurant_id == restaurant_id)
+            .options(selectinload(MenuItem.sizes), selectinload(MenuItem.allergens))
             .order_by(MenuItem.id)
         )
         return self.db.scalars(query).all()
