@@ -3,6 +3,7 @@
 # it asks the repository, then shapes the answer.
 
 from app.models.menu_item import SECTIONS     # ("Starters", "Mains", "Desserts", "Drinks")
+from app.models.allergen import UK_ALLERGENS  # NEW (#55): the 14 allowed allergen names
 from datetime import datetime
 
 from app.distance import miles_between      # NEW (#17)
@@ -16,6 +17,12 @@ class RestaurantNotFoundError(Exception):
     pass
 
 
+# NEW (#55): raised when free_from has a name that isn't one of the 14 UK allergens.
+# The router turns it into a 400.
+class UnknownAllergenError(Exception):
+    pass
+
+
 class RestaurantService:
     # The repository is passed in, so a test can pass a fake one instead
     def __init__(self, restaurant_repo):
@@ -23,14 +30,27 @@ class RestaurantService:
 
     # Build the menu page data for one restaurant
     # "now" can be given by a test; normally it is None and we use the UK time right now
-    def get_menu(self, restaurant_id: int, now: datetime | None = None) -> RestaurantMenu:
+    # NEW (#55): free_from = allergens the customer can't eat, e.g. ["peanuts", "milk"]
+    def get_menu(self, restaurant_id: int, now: datetime | None = None,
+                 free_from: list[str] | None = None) -> RestaurantMenu:
         # Rule 1: the restaurant must exist
         restaurant = self.restaurant_repo.get_by_id(restaurant_id)
         if restaurant is None:
             raise RestaurantNotFoundError("Restaurant not found")
 
-        # Get all its dishes (available and unavailable)
+        # NEW Rule 6 (#55): every free_from name must be one of the 14 UK allergens
+        free_from = free_from or []      # None -> empty list (no filter)
+        for name in free_from:
+            if name not in UK_ALLERGENS:
+                raise UnknownAllergenError(f"Unknown allergen: {name}")
+
+        # Get all its dishes (available and unavailable), with their sizes and allergens
         items = self.restaurant_repo.get_menu_items(restaurant_id)
+
+        # NEW Rule 7 (#55): hide every dish that contains ANY of the free_from allergens.
+        # any(...) is True if at least one of the dish's allergens is in the list.
+        items = [item for item in items
+                 if not any(allergen.name in free_from for allergen in item.allergens)]
 
         # Rule 2: group dishes under their section, always in the order
         # Starters, Mains, Desserts, Drinks. Skip a section with no dishes.
@@ -55,6 +75,8 @@ class RestaurantService:
             id=restaurant.id,
             name=restaurant.name,
             cuisine=restaurant.cuisine,
+            address_line=restaurant.address_line,   # NEW
+            postcode=restaurant.postcode,           # NEW
             opening_hours=restaurant.opening_hours,
             delivery_fee=float(restaurant.delivery_fee),
             is_open=is_open,

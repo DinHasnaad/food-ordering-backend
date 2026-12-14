@@ -2,6 +2,9 @@
 # The menu_items table: one row per dish or drink, linked to a restaurant.
 
 from sqlalchemy import Boolean, Column, ForeignKey, Integer, Numeric, String
+from sqlalchemy.orm import relationship   # NEW (#53, #55): lets Python follow links to other tables
+
+from app.models.allergen import menu_item_allergens   # NEW (#55): the link table
 
 from app.database import Base
 
@@ -21,6 +24,13 @@ class MenuItem(Base):
     halal_status = Column(String(14), nullable=False)          # "halal", "non_halal" or "not_applicable"
     prep_minutes = Column(Integer, nullable=False)             # SnackTrack rule: 10 or less (feeds the countdown)
     is_available = Column(Boolean, nullable=False, server_default="true")   # False = greyed out
+
+    # NEW (#53): dish.sizes = a list of this dish's MenuItemSize rows, cheapest first.
+    # relationship() is NOT a column: SQLAlchemy fills it by following menu_item_sizes.menu_item_id.
+    sizes = relationship("MenuItemSize", order_by="MenuItemSize.price")
+    # NEW (#55): dish.allergens = a list of Allergen rows, found THROUGH the link table
+    # (secondary=...). This is how SQLAlchemy does many-to-many.
+    allergens = relationship("Allergen", secondary=menu_item_allergens, order_by="Allergen.name")
 
 
 # The only values allowed in the text columns above

@@ -8,15 +8,19 @@ from types import SimpleNamespace      # makes a quick object, e.g. SimpleNamesp
 import pytest
 
 from app.opening_hours import UK
-from app.services.restaurant_service import RestaurantNotFoundError, RestaurantService
+from app.services.restaurant_service import RestaurantNotFoundError, RestaurantService, UnknownAllergenError
 
 
 # Helper: make a pretend menu_items row with sensible defaults
-def make_dish(id, name, section, is_available=True):
+# NEW (#53, #55): sizes and allergens can be given too (default: none).
+# allergens are given as names and turned into pretend Allergen rows (objects with .name)
+def make_dish(id, name, section, is_available=True, sizes=None, allergens=None):
     return SimpleNamespace(
         id=id, name=name, description=None, section=section, price=4.99,
         photo_url=None, diet_type="vegetarian", halal_status="not_applicable",
         prep_minutes=5, is_available=is_available, restaurant_id=1,
+        sizes=sizes or [],
+        allergens=[SimpleNamespace(name=a) for a in (allergens or [])],
     )
 
 
@@ -26,14 +30,18 @@ class FakeRestaurantRepository:
         # Crunch Corner (late night only) is listed FIRST on purpose
         self.restaurants = [
             SimpleNamespace(id=2, name="Crunch Corner", cuisine="Crisps", description=None, photo_url=None,
-                            opening_hours={"mon": "17:00-02:00"}, delivery_fee=0.99),
+                            opening_hours={"mon": "17:00-02:00"}, delivery_fee=0.99,
+                            address_line="48 Chalk Farm Road", postcode="NW1 8AJ"),
             SimpleNamespace(id=1, name="Wrap Rapid", cuisine="Wraps", description=None, photo_url=None,
-                            opening_hours={"mon": "11:00-23:00"}, delivery_fee=1.49),
+                            opening_hours={"mon": "11:00-23:00"}, delivery_fee=1.49,
+                            address_line="12 Camden High Street", postcode="NW1 0JH"),
         ]
         # Deliberately out of order: a Drink before a Main
         self.dishes = [
-            make_dish(1, "Cola can", "Drinks"),
-            make_dish(2, "Chicken wrap", "Mains"),
+            make_dish(1, "Cola can", "Drinks",
+                      sizes=[SimpleNamespace(id=1, name="Small", price=4.99),
+                             SimpleNamespace(id=2, name="Large", price=5.99)]),
+            make_dish(2, "Chicken wrap", "Mains", allergens=["cereals containing gluten", "eggs"]),
             make_dish(3, "Halloumi wrap", "Mains", is_available=False),
         ]
 
@@ -80,3 +88,33 @@ def test_list_puts_open_restaurants_first():
     cards = service.list_restaurants(now=monday_noon)
     assert [card.name for card in cards] == ["Wrap Rapid", "Crunch Corner"]
     assert cards[1].is_open is False
+
+
+# NEW (#53, #55): the menu sends each dish's sizes and allergens, and the restaurant's address
+def test_menu_has_sizes_allergens_and_address():
+    service = RestaurantService(FakeRestaurantRepository())
+    menu = service.get_menu(1)
+    assert menu.address_line == "12 Camden High Street"
+    mains, drinks = menu.sections
+    chicken = mains.items[0]
+    assert [a.name for a in chicken.allergens] == ["cereals containing gluten", "eggs"]
+    assert chicken.sizes == []                       # one size only
+    cola = drinks.items[0]
+    assert [size.name for size in cola.sizes] == ["Small", "Large"]
+    assert cola.sizes[1].price == 5.99
+
+
+# NEW Rule 7 (#55): free_from hides every dish that contains one of those allergens
+def test_free_from_hides_dishes_with_that_allergen():
+    service = RestaurantService(FakeRestaurantRepository())
+    menu = service.get_menu(1, free_from=["eggs"])
+    names = [dish.name for section in menu.sections for dish in section.items]
+    assert "Chicken wrap" not in names               # it contains eggs
+    assert "Cola can" in names                       # no allergens, still shown
+
+
+# NEW Rule 6 (#55): a name that isn't one of the 14 UK allergens -> error (router -> 400)
+def test_unknown_allergen_raises_error():
+    service = RestaurantService(FakeRestaurantRepository())
+    with pytest.raises(UnknownAllergenError):
+        service.get_menu(1, free_from=["chocolate"])
