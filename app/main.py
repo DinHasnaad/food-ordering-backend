@@ -29,3 +29,5 @@ from app.routers import restaurants
 app.include_router(restaurants.router)  # /api/restaurants (browse menus, no login)
 from app.routers import location
 app.include_router(location.router)     # /api/location (postcode search, no login) (#17)
+from app.routers import cart
+app.include_router(cart.router)         # /api/cart (the logged-in customer's cart) (#15)
