@@ -7,6 +7,12 @@
 import stripe
 
 
+# Stripe said no to OUR request (e.g. wrong key, wrong setting) or could not be reached.
+# The router turns this into a 503 with a clear message, instead of a crash (500).
+class PaymentServiceError(Exception):
+    pass
+
+
 class StripePaymentClient:
     # secret_key = the sk_test_... key from .env
     def __init__(self, secret_key: str):
@@ -19,16 +25,26 @@ class StripePaymentClient:
     #   - the id ("pi_...") is saved in our payments table
     #   - the client secret goes to the browser, so Stripe's card box can pay THIS payment
     def create_payment(self, amount_pennies: int, description: str) -> tuple[str, str]:
-        intent = self.stripe.v1.payment_intents.create(params={
-            "amount": amount_pennies,               # Stripe counts money in pennies: £13.02 = 1302
-            "currency": "gbp",
-            "payment_method_types": ["card"],        # cards only (no bank redirects)
-            "description": description,              # shows on the Stripe dashboard
-        })
+        try:
+            intent = self.stripe.v1.payment_intents.create(params={
+                "amount": amount_pennies,           # Stripe counts money in pennies: £13.02 = 1302
+                "currency": "gbp",
+                # No payment_method_types here: Stripe now picks the payment methods from the
+                # Dashboard settings. The card box in the browser is set to cards only.
+                "description": description,          # shows on the Stripe dashboard
+            })
+        except stripe.StripeError as error:
+            # stripe.StripeError = the parent class of every error the Stripe library raises
+            print(f"Stripe error: {error}")          # full reason in the backend terminal
+            raise PaymentServiceError("Payment service is not available. Please try again later.")
         return intent.id, intent.client_secret
 
     # Asks Stripe what really happened to a payment.
     # Returns (status, amount in pennies). status "succeeded" = the money was taken.
     def get_payment(self, payment_id: str) -> tuple[str, int]:
-        intent = self.stripe.v1.payment_intents.retrieve(payment_id)
+        try:
+            intent = self.stripe.v1.payment_intents.retrieve(payment_id)
+        except stripe.StripeError as error:
+            print(f"Stripe error: {error}")
+            raise PaymentServiceError("Payment service is not available. Please try again later.")
         return intent.status, intent.amount

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.payment_client import StripePaymentClient
+from app.payment_client import PaymentServiceError, StripePaymentClient
 from app.repositories.cart_repository import CartRepository
 from app.repositories.order_repository import OrderRepository
 from app.repositories.platform_settings_repository import PlatformSettingsRepository
@@ -50,10 +50,14 @@ def place_order(details: DeliveryDetails,
         return service.place_order(user["id"], details)
     except CheckoutError as error:
         raise HTTPException(status_code=400, detail=str(error))
+    except PaymentServiceError as error:
+        # 503 Service Unavailable: Stripe had a problem; nothing was saved
+        raise HTTPException(status_code=503, detail=str(error))
 
 
 # POST /api/orders/{order_id}/confirm-payment -> the backend asks Stripe if it was paid.
-# 200 = paid (order "paid", cart emptied), 402 = not paid (try again), 404 = not your order.
+# 200 = paid (order "paid", cart emptied), 402 = not paid (try again), 404 = not your order,
+# 503 = Stripe could not be asked.
 @router.post("/orders/{order_id}/confirm-payment", response_model=OrderOut)
 def confirm_payment(order_id: int,
                     user: dict = Depends(get_current_user),
@@ -64,3 +68,5 @@ def confirm_payment(order_id: int,
         raise HTTPException(status_code=404, detail=str(error))
     except PaymentFailedError as error:
         raise HTTPException(status_code=402, detail=str(error))
+    except PaymentServiceError as error:
+        raise HTTPException(status_code=503, detail=str(error))
