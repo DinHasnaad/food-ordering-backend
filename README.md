@@ -1,6 +1,6 @@
 # SnackTrack
 
-*Every restaurant, every cuisine, tracked to your door.*
+_Every restaurant, every cuisine, tracked to your door._
 
 SnackTrack is a food ordering website, aimed at quick food and snacks, where customers find restaurants near them, order from one restaurant at a time, pay, and follow their order live until it arrives. Restaurant owners manage their own restaurants and menus, and an admin approves them and sets the platform fees.
 
@@ -45,34 +45,71 @@ This repo is the **backend** (FastAPI + PostgreSQL). The frontend lives in [food
 
 ## Tech stack
 
-| Area | Tools |
-| --- | --- |
-| API | Python, FastAPI, Pydantic |
-| Database | PostgreSQL, SQLAlchemy, Alembic |
-| Security | OAuth2 + JWT, Google login, CORS, CSRF, rate limiting |
-| Events | Kafka (retry and dead-letter queue) |
-| Testing and CI | pytest, Jenkins, Bandit, pip-audit |
-| Running and cloud | Docker Compose, AWS (EC2, RDS, S3), Terraform |
+| Area              | Tools                                                 |
+| ----------------- | ----------------------------------------------------- |
+| API               | Python, FastAPI, Pydantic                             |
+| Database          | PostgreSQL, SQLAlchemy, Alembic                       |
+| Security          | OAuth2 + JWT, Google login, CORS, CSRF, rate limiting |
+| Events            | Kafka (retry and dead-letter queue)                   |
+| Testing and CI    | pytest, Jenkins, Bandit, pip-audit                    |
+| Running and cloud | Docker Compose, AWS (EC2, RDS, S3), Terraform         |
 
 ## Epics
 
-| Epic | What it covers |
-| --- | --- |
-| 1. Sign up, login and profile | accounts, login, roles |
-| 2. Restaurants and menus | location, restaurants, menus, sizes, labels, allergens, search, ratings |
-| 3. Checkout | cart, orders, price breakup, payment, live status and countdown |
+| Epic                          | What it covers                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| 1. Sign up, login and profile | accounts, login, roles                                                               |
+| 2. Restaurants and menus      | location, restaurants, menus, sizes, labels, allergens, search, ratings              |
+| 3. Checkout                   | cart, orders, price breakup, payment, live status and countdown                      |
 | 4. Restaurant owner and admin | owner tools (menus, prices, prep times, allergens, photos), approvals, platform fees |
-| 5. AWS deployment | safe AWS setup, Terraform, deploy |
+| 5. AWS deployment             | safe AWS setup, Terraform, deploy                                                    |
 
 ## Sprints
 
-| Sprint | Goal | Dates |
-| --- | --- | --- |
-| 1 | Customer can sign up and browse | 9 to 16 Dec 2026 |
-| 2 | Customer can order and pay | 17 to 24 Dec 2026 |
-| 3 | Owner, admin and AWS | 25 Dec 2026 to 5 Jan 2027 |
+| Sprint | Goal                            | Dates                     |
+| ------ | ------------------------------- | ------------------------- |
+| 1      | Customer can sign up and browse | 9 to 16 Dec 2026          |
+| 2      | Customer can order and pay      | 17 to 24 Dec 2026         |
+| 3      | Owner, admin and AWS            | 25 Dec 2026 to 5 Jan 2027 |
 
 Every story is a GitHub issue with acceptance criteria, an epic label and a sprint milestone. See the [issues](https://github.com/DinHasnaad/food-ordering-backend/issues) and [milestones](https://github.com/DinHasnaad/food-ordering-backend/milestones).
+
+## Run it on your laptop
+
+You need Python, PostgreSQL and a free Stripe account in test mode.
+
+1.  Make a virtual environment and install the packages:
+
+```
+
+python -m venv .venv
+
+.venv\Scripts\Activate.ps1
+
+python -m pip install -r requirements.txt
+
+```
+
+2.  Create an empty PostgreSQL database called `food_ordering`.
+3.  Copy `.env.example` to a new file called `.env` and fill in your own values:
+
+| Setting | What it is |
+
+| --- | --- |
+
+| `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` | Your PostgreSQL login and database |
+
+| `JWT_SECRET_KEY` | A long random secret used to sign login tokens |
+
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From Google Cloud, for "Continue with Google" |
+
+| `STRIPE_SECRET_KEY` | Stripe **test** secret key (starts `sk_test_`) |
+
+`.env` holds secrets, so it is never committed to GitHub. 4.
+Build the tables and sample data: `python -m alembic upgrade head` 5.
+Start the API: `python -m uvicorn app.main:app --reload`, then open http://127.0.0.1:8000/docs 6.
+Run the tests: `python -m pytest`
+**Test payments:** card `4242 4242 4242 4242` always succeeds and `4000 0000 0000 0002` is always declined. Use any future expiry date and any 3-digit security code. No real money is taken.
 
 ## How the code is organised
 
