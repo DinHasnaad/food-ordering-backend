@@ -69,3 +69,10 @@ class OrderOut(BaseModel):
     delivery_postcode: str
     phone: str
     created_at: datetime
+
+
+# NEW (#41 part 2): what POST /api/orders sends back: the order PLUS the Stripe
+# client secret, which lets Stripe's card box in the browser pay THIS order.
+# It is only sent once, to the customer who placed the order.
+class PlacedOrderOut(OrderOut):
+    client_secret: str

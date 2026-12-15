@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     google_client_id: str
     # Google login: the Client SECRET (only the backend knows it; never put it on GitHub)
     google_client_secret: str
+    # Stripe TEST secret key (starts sk_test_). Only the backend knows it; never put it on GitHub (#41)
+    stripe_secret_key: str
     model_config = SettingsConfigDict(env_file=".env")
 
 

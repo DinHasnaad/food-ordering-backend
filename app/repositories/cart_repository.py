@@ -53,6 +53,9 @@ class CartRepository(BaseRepository):
         return self.db.scalars(query).all()
 
     # EXTRA: DELETE FROM cart_items WHERE user_id = ?  (empties the whole cart)
-    def clear(self, user_id: int):
+    # commit=False (NEW, #41 part 2): don't save yet, so the delete can go into the SAME
+    # transaction as "order paid" (the order repository commits both together).
+    def clear(self, user_id: int, commit: bool = True):
         self.db.execute(delete(CartItem).where(CartItem.user_id == user_id))
-        self.db.commit()
+        if commit:
+            self.db.commit()
