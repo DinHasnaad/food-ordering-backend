@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     google_client_secret: str
     # Stripe TEST secret key (starts sk_test_). Only the backend knows it; never put it on GitHub (#41)
     stripe_secret_key: str
+    # CORS (#12): the frontend addresses allowed to call this API from a browser,
+    # separated by commas. The default is the React site on the laptop; on AWS,
+    # .env gets the real address instead (no code change needed).
+    frontend_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     model_config = SettingsConfigDict(env_file=".env")
 
 
