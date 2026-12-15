@@ -1,0 +1,60 @@
+# order.py (model)
+# The orders and order_items tables (#41).
+# An order is a COPY of the cart at the moment the customer pays:
+# names, sizes and prices are copied in, so the order keeps the price it was
+# charged even if the restaurant changes its menu later.
+
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy.orm import relationship
+
+from app.database import Base
+
+
+class Order(Base):
+    __tablename__ = "orders"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    restaurant_id = Column(Integer, ForeignKey("restaurants.id"), nullable=False)
+    # "pending" -> "paid" -> "preparing" -> "out_for_delivery" -> "delivered"
+    status = Column(String(20), nullable=False, server_default="pending")
+
+    # The price breakup, saved so the order keeps what it was charged (Numeric = exact money)
+    items_subtotal = Column(Numeric(8, 2), nullable=False)
+    service_fee = Column(Numeric(8, 2), nullable=False)      # platform markup
+    delivery_fee = Column(Numeric(8, 2), nullable=False)
+    surcharge = Column(Numeric(8, 2), nullable=False)        # e.g. rain; 0 when switched off
+    total = Column(Numeric(8, 2), nullable=False)
+
+    # Where to deliver (copied from the checkout form)
+    delivery_address_line = Column(String(200), nullable=False)
+    delivery_city = Column(String(100), nullable=True)
+    delivery_postcode = Column(String(8), nullable=False)
+    phone = Column(String(11), nullable=False)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    # order.items = the order's lines (one-to-many)
+    items = relationship("OrderItem", order_by="OrderItem.id")
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+
+    id = Column(Integer, primary_key=True)
+    # ondelete="CASCADE": deleting an order deletes its lines too
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"),
+                      nullable=False, index=True)
+    menu_item_id = Column(Integer, ForeignKey("menu_items.id"), nullable=False)
+    # COPIES at the time of ordering (see the note at the top)
+    name = Column(String(100), nullable=False)          # e.g. "Chicken Shawarma Wrap"
+    size_name = Column(String(20), nullable=True)       # e.g. "Large"; empty for one-size dishes
+    unit_price = Column(Numeric(6, 2), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    line_total = Column(Numeric(8, 2), nullable=False)
+    prep_minutes = Column(Integer, nullable=False)      # the countdown (#54) will use this
+
+
+# Order numbers shown to customers look like "ST-10482": 10000 + the order's id
+def order_number(order_id: int) -> str:
+    return f"ST-{10000 + order_id}"

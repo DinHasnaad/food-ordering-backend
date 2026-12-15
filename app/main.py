@@ -31,3 +31,5 @@ from app.routers import location
 app.include_router(location.router)     # /api/location (postcode search, no login) (#17)
 from app.routers import cart
 app.include_router(cart.router)         # /api/cart (the logged-in customer's cart) (#15)
+from app.routers import orders
+app.include_router(orders.router)       # /api/checkout and /api/orders (#41)
