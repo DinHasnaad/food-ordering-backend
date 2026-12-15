@@ -1,7 +1,8 @@
 # order_repository.py
-# The ONLY place that reads or writes the "orders" and "order_items" tables.
+# The ONLY place that reads or writes the "orders", "order_items" and "payments" tables.
 # It follows the BaseRepository contract (the 5 methods) and adds
-# create_with_items, which saves an order AND its lines in ONE transaction.
+# create_with_items (order + lines + payment in ONE transaction) and
+# mark_paid (order paid + payment succeeded in ONE transaction).
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -14,9 +15,10 @@ class OrderRepository(BaseRepository):
     def __init__(self, db: Session):
         self.db = db
 
-    # SELECT * FROM orders WHERE id = ?  (with its lines)
+    # SELECT * FROM orders WHERE id = ?  (with its lines and payments)
     def get_by_id(self, item_id: int):
-        query = select(Order).where(Order.id == item_id).options(selectinload(Order.items))
+        query = (select(Order).where(Order.id == item_id)
+                 .options(selectinload(Order.items), selectinload(Order.payments)))
         return self.db.scalars(query).first()
 
     # SELECT * FROM orders
@@ -38,17 +40,39 @@ class OrderRepository(BaseRepository):
         self.db.delete(order)
         self.db.commit()
 
-    # EXTRA (#41): save the order and ALL its lines as ONE transaction (ACID "Atomicity").
-    # Nothing is written for real until commit(). If anything goes wrong before or
-    # during commit, rollback() throws the whole lot away, so we never end up with
-    # an order that has only some of its lines.
-    def create_with_items(self, order: Order, items: list):
+    # EXTRA (#41): save the order, ALL its lines AND its payment row as ONE transaction
+    # (ACID "Atomicity"). Nothing is written for real until commit(). If anything goes
+    # wrong before or during commit, rollback() throws the whole lot away, so we never
+    # end up with an order that has only some of its lines, or no payment row.
+    def create_with_items(self, order: Order, items: list, payment=None):
         try:
-            order.items = items        # the relationship links each line to this order
-            self.db.add(order)         # adds the order AND its lines (they come along with it)
-            self.db.commit()           # save everything together
+            order.items = items            # the relationship links each line to this order
+            if payment is not None:
+                order.payments = [payment] # NEW (#41 part 2): the payment row comes along too
+            self.db.add(order)             # adds the order AND its lines and payment
+            self.db.commit()               # save everything together
         except Exception:
-            self.db.rollback()         # undo EVERYTHING from this transaction
-            raise                      # pass the error on, so the caller knows it failed
+            self.db.rollback()             # undo EVERYTHING from this transaction
+            raise                          # pass the error on, so the caller knows it failed
         self.db.refresh(order)
         return order
+
+    # EXTRA (#41 part 2): the order becomes "paid" and its payment "succeeded", in ONE commit.
+    # Any other change waiting in the SAME session (the service empties the cart just
+    # before calling this) is saved in this same commit, or thrown away with it.
+    def mark_paid(self, order: Order, payment):
+        try:
+            order.status = "paid"
+            payment.status = "succeeded"
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.db.refresh(order)
+        return order
+
+    # EXTRA (#41 part 2): remember that a card was declined. The order stays "pending",
+    # so the customer can try again with the same payment.
+    def mark_payment_failed(self, payment):
+        payment.status = "failed"
+        self.db.commit()

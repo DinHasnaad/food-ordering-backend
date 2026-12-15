@@ -1,5 +1,6 @@
 # test_checkout.py
-# Tests the CheckoutService RULES (#41) using FAKE repositories (no PostgreSQL).
+# Tests the CheckoutService RULES (#41) using FAKE repositories (no PostgreSQL)
+# and a FAKE Stripe client (no internet, no Stripe key).
 # It reuses the fake restaurants, dishes and cart from test_cart.py.
 
 from datetime import datetime
@@ -10,7 +11,8 @@ import pytest
 from app.schemas.cart import CartAdd
 from app.schemas.order import DeliveryDetails
 from app.services.cart_service import CartService
-from app.services.checkout_service import CheckoutError, CheckoutService
+from app.services.checkout_service import (CheckoutError, CheckoutService, OrderNotFoundError,
+                                           PaymentFailedError)
 from tests.test_cart import MONDAY_NOON, FakeCartRepository, FakeRestaurantRepository
 
 
@@ -38,7 +40,7 @@ class FakeOrderRepository:
         self.orders = []
         self.fail_on_line = fail_on_line
 
-    def create_with_items(self, order, items):
+    def create_with_items(self, order, items, payment=None):
         saved_lines = []
         for number, item in enumerate(items, start=1):
             if number == self.fail_on_line:
@@ -46,9 +48,38 @@ class FakeOrderRepository:
             saved_lines.append(item)
         order.id = len(self.orders) + 1
         order.items = saved_lines
+        order.payments = [payment] if payment is not None else []
         order.created_at = datetime(2026, 12, 15, 12, 0)
         self.orders.append(order)                              # only saved if all lines worked
         return order
+
+    def get_by_id(self, item_id):
+        return next((order for order in self.orders if order.id == item_id), None)
+
+    def mark_paid(self, order, payment):
+        order.status = "paid"
+        payment.status = "succeeded"
+        return order
+
+    def mark_payment_failed(self, payment):
+        payment.status = "failed"
+
+
+# Fake Stripe. "status" is what Stripe will say when we ask about the payment:
+# "succeeded" = the test card worked, "requires_payment_method" = the card was declined.
+class FakePaymentClient:
+    def __init__(self):
+        self.status = "succeeded"
+        self.amount_pennies = None       # None = Stripe took exactly what we asked for
+        self.created = []                # every amount we asked Stripe for, in pennies
+
+    def create_payment(self, amount_pennies, description):
+        self.created.append(amount_pennies)
+        return "pi_test_1", "pi_test_1_secret_abc"
+
+    def get_payment(self, payment_id):
+        amount = self.amount_pennies if self.amount_pennies is not None else self.created[-1]
+        return self.status, amount
 
 
 # Helper: a fresh service with fakes; Wrap Rapid's delivery fee is £1.49
@@ -60,7 +91,8 @@ def make_service(order_repo=None):
         dish.prep_minutes = 7
     cart_repo = FakeCartRepository(restaurant_repo)
     service = CheckoutService(cart_repo, restaurant_repo, order_repo or FakeOrderRepository(),
-                              FakeSettingsRepository(), FakeUserRepository(), now=MONDAY_NOON)
+                              FakeSettingsRepository(), FakeUserRepository(), FakePaymentClient(),
+                              now=MONDAY_NOON)
     cart = CartService(cart_repo, restaurant_repo, now=MONDAY_NOON)
     return service, cart
 
@@ -132,3 +164,71 @@ def test_sold_out_dish_stops_checkout():
     service.restaurant_repo.dishes[1].is_available = False
     with pytest.raises(CheckoutError, match="sold out"):
         service.place_order(1, DETAILS)
+
+
+# Rules 5 and 8: placing an order asks Stripe for EXACTLY the total (in pennies),
+# saves a "pending" payment row with the order, and sends back the client secret
+def test_place_order_gets_stripe_payment_ready():
+    service, cart = make_service()
+    cart.add_item(1, CartAdd(menu_item_id=1, quantity=2))          # total £13.02 (see first test)
+    order = service.place_order(1, DETAILS)
+    assert service.payment_client.created == [1302]                # £13.02 = 1302 pennies
+    assert order.client_secret == "pi_test_1_secret_abc"
+    payment = service.order_repo.orders[0].payments[0]
+    assert payment.provider_ref == "pi_test_1"
+    assert payment.status == "pending"
+
+
+# Rule 11: Stripe says "succeeded" -> order "paid", payment "succeeded", cart emptied
+def test_confirm_payment_marks_paid_and_empties_cart():
+    service, cart = make_service()
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    placed = service.place_order(1, DETAILS)
+    order = service.confirm_payment(1, placed.id)
+    assert order.status == "paid"
+    assert service.order_repo.orders[0].payments[0].status == "succeeded"
+    assert cart.get_cart(1).lines == []                            # cart is empty now
+
+
+# Rule 12: card declined -> 402 error, payment "failed", order still "pending", cart KEPT
+def test_failed_payment_keeps_cart_and_pending_order():
+    service, cart = make_service()
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    placed = service.place_order(1, DETAILS)
+    service.payment_client.status = "requires_payment_method"      # Stripe: card declined
+    with pytest.raises(PaymentFailedError, match="try again"):
+        service.confirm_payment(1, placed.id)
+    assert service.order_repo.orders[0].status == "pending"
+    assert service.order_repo.orders[0].payments[0].status == "failed"
+    assert len(cart.get_cart(1).lines) == 1                        # cart kept
+
+
+# Rule 11: Stripe took LESS than the order total -> not treated as paid
+def test_wrong_amount_is_not_paid():
+    service, cart = make_service()
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    placed = service.place_order(1, DETAILS)
+    service.payment_client.amount_pennies = 100                    # only £1.00 was taken
+    with pytest.raises(PaymentFailedError):
+        service.confirm_payment(1, placed.id)
+
+
+# Rule 9: you can't confirm someone else's order (or one that doesn't exist)
+def test_cannot_confirm_another_customers_order():
+    service, cart = make_service()
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    placed = service.place_order(1, DETAILS)
+    with pytest.raises(OrderNotFoundError):
+        service.confirm_payment(2, placed.id)                      # customer 2 is not the owner
+    with pytest.raises(OrderNotFoundError):
+        service.confirm_payment(1, 999)                            # no such order
+
+
+# Rule 10: confirming twice is safe: the second time just sends the paid order back
+def test_confirm_twice_is_safe():
+    service, cart = make_service()
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    placed = service.place_order(1, DETAILS)
+    service.confirm_payment(1, placed.id)
+    service.payment_client.status = "requires_payment_method"      # would fail if asked again
+    assert service.confirm_payment(1, placed.id).status == "paid"  # but we don't ask again

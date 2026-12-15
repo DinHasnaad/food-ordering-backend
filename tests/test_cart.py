@@ -77,7 +77,8 @@ class FakeCartRepository:
     def get_lines(self, user_id):
         return [line for line in self.lines if line.user_id == user_id]
 
-    def clear(self, user_id):
+    # commit is ignored here: a list has no transactions (the real one uses it, #41 part 2)
+    def clear(self, user_id, commit=True):
         self.lines = [line for line in self.lines if line.user_id != user_id]
 
 

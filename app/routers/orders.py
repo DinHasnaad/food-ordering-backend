@@ -1,28 +1,33 @@
 # orders.py (routes)
-# Checkout and orders (#41). Every route needs a login,
+# Checkout, orders and payment (#41). Every route needs a login,
 # and the user id always comes from the token.
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.payment_client import StripePaymentClient
 from app.repositories.cart_repository import CartRepository
 from app.repositories.order_repository import OrderRepository
 from app.repositories.platform_settings_repository import PlatformSettingsRepository
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
-from app.schemas.order import CheckoutQuote, DeliveryDetails, OrderOut
-from app.services.checkout_service import CheckoutError, CheckoutService
+from app.schemas.order import CheckoutQuote, DeliveryDetails, OrderOut, PlacedOrderOut
+from app.services.checkout_service import (CheckoutError, CheckoutService, OrderNotFoundError,
+                                           PaymentFailedError)
 
 router = APIRouter(prefix="/api", tags=["Checkout and orders"])
 
 
 # Builds a CheckoutService with all the real repositories, sharing ONE database session
-# (that is what lets the order and its lines go into the same transaction)
+# (that is what lets the order, its lines and its payment go into the same transaction),
+# plus the real Stripe client using the secret key from .env
 def get_checkout_service(db: Session = Depends(get_db)) -> CheckoutService:
     return CheckoutService(CartRepository(db), RestaurantRepository(db), OrderRepository(db),
-                           PlatformSettingsRepository(db), UserRepository(db))
+                           PlatformSettingsRepository(db), UserRepository(db),
+                           StripePaymentClient(settings.stripe_secret_key))
 
 
 # GET /api/checkout -> the cart, the price breakup and my saved address and phone
@@ -35,8 +40,9 @@ def view_checkout(user: dict = Depends(get_current_user),
         raise HTTPException(status_code=400, detail=str(error))
 
 
-# POST /api/orders -> place the order (201 = created). A bad phone or postcode gets a 422.
-@router.post("/orders", response_model=OrderOut, status_code=201)
+# POST /api/orders -> place the order (201 = created) and get the Stripe client secret.
+# A bad phone or postcode gets a 422.
+@router.post("/orders", response_model=PlacedOrderOut, status_code=201)
 def place_order(details: DeliveryDetails,
                 user: dict = Depends(get_current_user),
                 service: CheckoutService = Depends(get_checkout_service)):
@@ -44,3 +50,17 @@ def place_order(details: DeliveryDetails,
         return service.place_order(user["id"], details)
     except CheckoutError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+
+# POST /api/orders/{order_id}/confirm-payment -> the backend asks Stripe if it was paid.
+# 200 = paid (order "paid", cart emptied), 402 = not paid (try again), 404 = not your order.
+@router.post("/orders/{order_id}/confirm-payment", response_model=OrderOut)
+def confirm_payment(order_id: int,
+                    user: dict = Depends(get_current_user),
+                    service: CheckoutService = Depends(get_checkout_service)):
+    try:
+        return service.confirm_payment(user["id"], order_id)
+    except OrderNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except PaymentFailedError as error:
+        raise HTTPException(status_code=402, detail=str(error))

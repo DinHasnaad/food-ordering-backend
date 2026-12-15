@@ -36,6 +36,8 @@ class Order(Base):
 
     # order.items = the order's lines (one-to-many)
     items = relationship("OrderItem", order_by="OrderItem.id")
+    # order.payments = the Stripe payments for this order (one-to-many) (NEW, #41 part 2)
+    payments = relationship("Payment", order_by="Payment.id")
 
 
 class OrderItem(Base):

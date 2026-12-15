@@ -1,14 +1,23 @@
 # checkout_service.py
-# The RULES for checkout (#41): the price breakup and placing an order.
+# The RULES for checkout (#41): the price breakup, placing an order and paying for it.
 # It never touches the database directly; it asks the repositories.
-# Payment (Stripe test mode) comes in part 2: for now an order is saved as "pending".
+# It never calls Stripe directly either; it asks the payment client (Stripe TEST mode).
+#
+# The payment journey (part 2):
+#   1. POST /api/orders: save a "pending" order + a "pending" payment row, and get a
+#      Stripe client secret for the browser.
+#   2. The browser's Stripe card box sends the card straight to Stripe (never to us).
+#   3. POST /api/orders/{id}/confirm-payment: we ASK STRIPE whether it was paid.
+#      Paid -> order "paid" and cart emptied. Not paid -> 402, cart kept, try again.
 
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.order import Order, OrderItem, order_number
+from app.models.payment import Payment
 from app.opening_hours import open_status, uk_now
-from app.schemas.order import CheckoutQuote, DeliveryDetails, OrderItemOut, OrderOut, PriceBreakup
+from app.schemas.order import (CheckoutQuote, DeliveryDetails, OrderItemOut, OrderOut,
+                               PlacedOrderOut, PriceBreakup)
 from app.services.cart_service import CartService
 
 PENNY = Decimal("0.01")
@@ -24,11 +33,28 @@ class CheckoutError(Exception):
     pass
 
 
+# 404: no such order, or it belongs to someone else (we don't say which)
+class OrderNotFoundError(Exception):
+    pass
+
+
+# 402 Payment Required: Stripe says the money was NOT taken (card declined, not finished...)
+class PaymentFailedError(Exception):
+    pass
+
+
+# £13.02 -> 1302 (Stripe counts money in pennies)
+def to_stripe_pennies(amount) -> int:
+    return int(to_pennies(Decimal(str(amount))) * 100)
+
+
 class CheckoutService:
     # All the repositories are passed in, so a test can pass fakes instead.
     # "now" can be given by a test; normally None = UK time right now.
+    # payment_client talks to Stripe; a test passes a fake one.
     def __init__(self, cart_repo, restaurant_repo, order_repo, settings_repo, user_repo,
-                 now: datetime | None = None):
+                 payment_client, now: datetime | None = None):
+        self.payment_client = payment_client
         self.cart_repo = cart_repo
         self.restaurant_repo = restaurant_repo
         self.order_repo = order_repo
@@ -84,8 +110,8 @@ class CheckoutService:
                              address_line=user.address_line, city=user.city,
                              postcode=user.postcode, phone=user.phone)
 
-    # POST /api/orders: turn the cart into an order
-    def place_order(self, user_id: int, details: DeliveryDetails) -> OrderOut:
+    # POST /api/orders: turn the cart into an order and get it ready for payment
+    def place_order(self, user_id: int, details: DeliveryDetails) -> PlacedOrderOut:
         lines, restaurant = self.check_cart(user_id)
 
         # Copy each cart line into an order line, with today's price (Rule 7: the order keeps it)
@@ -107,7 +133,7 @@ class CheckoutService:
 
         breakup = self.price_breakup(items_subtotal, Decimal(str(restaurant.delivery_fee)))
 
-        # Rule 6: a new order starts as "pending" (it becomes "paid" after payment, part 2)
+        # Rule 6: a new order starts as "pending" (it becomes "paid" after payment, Rule 11)
         order = Order(
             user_id=user_id,
             restaurant_id=restaurant.id,
@@ -123,11 +149,48 @@ class CheckoutService:
             phone=details.phone,
         )
 
-        # Rule 5: the order and ALL its lines are saved in ONE transaction:
+        # Rule 8: ask Stripe to get ready for a payment of EXACTLY the order total.
+        # The amount comes from OUR price breakup, never from the browser.
+        # (Done before saving: if Stripe is down, no order is saved at all.)
+        payment_id, client_secret = self.payment_client.create_payment(
+            to_stripe_pennies(breakup.total), "SnackTrack order")
+        payment = Payment(provider="stripe", provider_ref=payment_id,
+                          amount=breakup.total, status="pending")
+
+        # Rule 5: the order, ALL its lines and its payment row are saved in ONE transaction:
         # if anything fails, nothing is saved.
-        # The cart is KEPT for now; it is emptied once payment succeeds (part 2).
-        order = self.order_repo.create_with_items(order, items)
-        return self.to_order_out(order, restaurant.name)
+        # The cart is KEPT for now; it is emptied once payment succeeds (Rule 11).
+        order = self.order_repo.create_with_items(order, items, payment)
+        placed = self.to_order_out(order, restaurant.name)
+        return PlacedOrderOut(**placed.model_dump(), client_secret=client_secret)
+
+    # POST /api/orders/{id}/confirm-payment: called by the browser after Stripe's card box finishes
+    def confirm_payment(self, user_id: int, order_id: int) -> OrderOut:
+        # Rule 9: the order must exist AND belong to this customer
+        order = self.order_repo.get_by_id(order_id)
+        if order is None or order.user_id != user_id:
+            raise OrderNotFoundError("Order not found")
+        restaurant = self.restaurant_repo.get_by_id(order.restaurant_id)
+
+        # Rule 10: already paid? Just send it back (pressing twice does no harm)
+        if order.status == "paid":
+            return self.to_order_out(order, restaurant.name)
+
+        # Rule 11: NEVER trust the browser saying "I paid". Ask Stripe what really happened,
+        # and check Stripe took the FULL order total.
+        payment = order.payments[-1]                       # the latest payment for this order
+        status, amount_pennies = self.payment_client.get_payment(payment.provider_ref)
+        if status == "succeeded" and amount_pennies == to_stripe_pennies(order.total):
+            # Paid: empty the cart AND mark the order paid in ONE transaction
+            # (commit=False: the cart delete waits for mark_paid's commit)
+            self.cart_repo.clear(user_id, commit=False)
+            order = self.order_repo.mark_paid(order, payment)
+            return self.to_order_out(order, restaurant.name)
+
+        # Rule 12: not paid -> the payment is "failed", the order stays "pending"
+        # and the cart is KEPT, so the customer can try again.
+        self.order_repo.mark_payment_failed(payment)
+        raise PaymentFailedError("Payment failed, please try again")
 
     # Turns an Order row into the OrderOut shape the browser gets
     def to_order_out(self, order, restaurant_name: str) -> OrderOut:
