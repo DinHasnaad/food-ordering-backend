@@ -1,0 +1,71 @@
+# order.py (schemas)
+# The SHAPE of the data for checkout and orders (#41).
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.schemas.cart import CartOut
+
+
+# What the Checkout page sends when the customer presses Place order
+class DeliveryDetails(BaseModel):
+    address_line: str = Field(min_length=3, max_length=200)
+    city: str | None = Field(default=None, max_length=100)
+    postcode: str = Field(min_length=5, max_length=8)
+    phone: str = Field(pattern=r"^07\d{9}$")       # UK mobile: 07 + 9 digits (same rule as sign up)
+
+    # "e1 6an " -> "E1 6AN" (same as the profile page)
+    @field_validator("postcode")
+    @classmethod
+    def tidy_postcode(cls, value: str) -> str:
+        return value.strip().upper()
+
+
+# The price breakup shown on the Checkout page and saved on the order
+class PriceBreakup(BaseModel):
+    items_subtotal: float
+    service_fee_percent: float      # e.g. 5.0
+    service_fee: float
+    delivery_fee: float
+    surcharge: float                # 0 when switched off
+    surcharge_label: str | None     # e.g. "Rain surcharge"; None when switched off
+    total: float
+
+
+# GET /api/checkout: everything the Checkout page needs before Place order
+class CheckoutQuote(BaseModel):
+    cart: CartOut
+    breakup: PriceBreakup
+    # Filled in from the customer's profile (#9), so they don't have to type it again.
+    # None if the profile doesn't have it yet.
+    address_line: str | None
+    city: str | None
+    postcode: str | None
+    phone: str | None
+
+
+# One line of a placed order
+class OrderItemOut(BaseModel):
+    name: str
+    size_name: str | None
+    unit_price: float
+    quantity: int
+    line_total: float
+    prep_minutes: int
+
+
+# A placed order
+class OrderOut(BaseModel):
+    id: int
+    order_number: str               # e.g. "ST-10482"
+    status: str                     # "pending" until paid (payment comes in part 2)
+    restaurant_id: int
+    restaurant_name: str
+    items: list[OrderItemOut]
+    breakup: PriceBreakup
+    delivery_address_line: str
+    delivery_city: str | None
+    delivery_postcode: str
+    phone: str
+    created_at: datetime
