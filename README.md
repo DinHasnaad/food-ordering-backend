@@ -48,7 +48,7 @@ This repo is the **backend** (FastAPI + PostgreSQL). The frontend lives in [food
 | Area              | Tools                                                 |
 | ----------------- | ----------------------------------------------------- |
 | API               | Python, FastAPI, Pydantic                             |
-| Database          | PostgreSQL, SQLAlchemy, Alembic                       |
+| Database          | PostgreSQL, SQLAlchemy, Alembic, MongoDB              |
 | Security          | OAuth2 + JWT, Google login, CORS, CSRF, rate limiting |
 | Events            | Kafka (retry and dead-letter queue)                   |
 | Testing and CI    | pytest, Jenkins, Bandit, pip-audit                    |
