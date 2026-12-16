@@ -1,0 +1,1 @@
+# consumers: small programs that READ events from Kafka and react to them (#77)

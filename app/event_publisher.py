@@ -6,15 +6,17 @@
 # The most important rule here: sending an event must NEVER break a payment.
 # If Kafka is down, we log the problem and carry on (the money is already taken).
 
-import json
 import logging
 
 from kafka import KafkaProducer
+from kafka.serializer import DefaultSerializer, JsonSerializer
 
 logger = logging.getLogger(__name__)
 
 # The topic (a named stream of messages) that all order events go to
 ORDER_TOPIC = "food-orders"
+# NEW (part 2): where a consumer puts an event it could not handle after 3 tries
+DEAD_LETTER_TOPIC = "food-orders-dead-letter"
 
 
 class KafkaEventPublisher:
@@ -34,9 +36,10 @@ class KafkaEventPublisher:
                 # first ASKS Kafka its version, and if Kafka is down that waits 30 seconds,
                 # so the customer would wait 30 s for "Order confirmed".
                 api_version=(3, 9),
-                # key and value are turned into bytes: the key is plain text, the value is JSON
-                key_serializer=lambda key: key.encode("utf-8"),
-                value_serializer=lambda value: json.dumps(value).encode("utf-8"),
+                # key and value are turned into bytes: the key is plain text (DefaultSerializer),
+                # the value is a dict turned into JSON text (JsonSerializer)
+                key_serializer=DefaultSerializer(),
+                value_serializer=JsonSerializer(),
                 acks="all",                    # Kafka confirms only once the event is safely saved
                 retries=3,                     # the producer itself tries again 3 times
                 max_block_ms=2000,             # never wait more than 2 s for Kafka (Kafka down)
