@@ -15,11 +15,11 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.order import Order, OrderItem, order_number
 from app.models.payment import Payment
-from app.delivery_time import PICKUP_MINUTES, delivery_minutes
+from app.delivery_time import PICKUP_MINUTES, delivery_minutes, travel_minutes
 from app.distance import miles_between
 from app.opening_hours import open_status, uk_now
-from app.schemas.order import (CheckoutQuote, DeliveryDetails, OrderItemOut, OrderOut,
-                               OrderSummary, PlacedOrderOut, PriceBreakup)
+from app.schemas.order import (CheckoutQuote, DeliveryDetails, DeliveryWorking, OrderItemOut,
+                               OrderOut, OrderSummary, PlacedOrderOut, PriceBreakup)
 from app.services.cart_service import CartService
 
 PENNY = Decimal("0.01")
@@ -262,9 +262,27 @@ class CheckoutService:
     # Travel comes from the distance between the restaurant and the delivery postcode.
     def estimate_delivery(self, order, restaurant) -> datetime:
         miles = self.miles_to(restaurant, order.delivery_postcode)   # None -> standard travel time
+        order.delivery_miles = miles      # NEW (#54): kept for the "How we worked it out" box
         minutes = delivery_minutes([item.prep_minutes for item in order.items], miles)
         speed = self.settings_repo.get().demo_speed or 1     # 1 = real time
         return order.paid_at + timedelta(minutes=minutes / speed)
+
+    # NEW (#54): the "How we worked it out" box. Same recipe as Rule 13, step by step:
+    # longest prep (the kitchen makes dishes at the same time) + pickup + ride.
+    # None until the order is paid.
+    def delivery_working(self, order) -> DeliveryWorking | None:
+        if order.paid_at is None:
+            return None
+        slowest = max(order.items, key=lambda item: item.prep_minutes)
+        ride = travel_minutes(order.delivery_miles)
+        return DeliveryWorking(
+            longest_prep_dish=slowest.name,
+            longest_prep_minutes=slowest.prep_minutes,
+            pickup_minutes=PICKUP_MINUTES,
+            ride_miles=round(order.delivery_miles, 1) if order.delivery_miles is not None else None,
+            ride_minutes=ride,
+            total_minutes=slowest.prep_minutes + PICKUP_MINUTES + ride,
+        )
 
     # GET /api/orders (#33): my orders, newest first (Rule 14)
     def list_orders(self, user_id: int) -> list[OrderSummary]:
@@ -321,5 +339,6 @@ class CheckoutService:
             ready_at=order.ready_at,
             pickup_at=order.pickup_at,
             estimated_delivery_at=order.estimated_delivery_at,
+            working=self.delivery_working(order),
             server_time=self.utc_now(),
         )

@@ -17,7 +17,12 @@ from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
 from app.routers.location import postcode_breaker
 from app.postcode_client import PostcodeClient
-from app.schemas.order import CheckoutQuote, DeliveryDetails, OrderOut, OrderSummary, PlacedOrderOut
+from app.schemas.order import (CheckoutQuote, DeliveryDetails, OrderNotificationOut, OrderOut,
+                               OrderSummary, PlacedOrderOut)
+from app.mongo import get_mongo_database
+from app.repositories.notification_repository import (NotificationRepository,
+                                                      OrderTimelineRepository)
+from app.services.notification_service import NotificationService
 from app.services.checkout_service import (CheckoutError, CheckoutService, OrderNotFoundError,
                                            PaymentFailedError)
 
@@ -26,6 +31,14 @@ router = APIRouter(prefix="/api", tags=["Checkout and orders"])
 # ONE Kafka publisher for the whole app (#77), made once here and shared by every request,
 # so we keep one connection to Kafka instead of opening a new one for each payment
 event_publisher = KafkaEventPublisher(settings.kafka_bootstrap_servers)
+
+# NEW (#35): ONE MongoDB connection for the whole app, shared the same way
+# (MongoClient keeps a pool of connections; it doesn't connect until first used)
+mongo_db = get_mongo_database()
+
+
+def get_notification_service() -> NotificationService:
+    return NotificationService(NotificationRepository(mongo_db), OrderTimelineRepository(mongo_db))
 
 
 # Builds a CheckoutService with all the real repositories, sharing ONE database session
@@ -100,3 +113,16 @@ def my_order(order_id: int,
         return service.get_order(user["id"], order_id)
     except OrderNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
+
+
+# NEW (#35): GET /api/orders/12/notifications -> that order's notifications from MongoDB,
+# newest first. 404 if the order isn't mine (same check as GET /api/orders/12).
+@router.get("/orders/{order_id}/notifications", response_model=list[OrderNotificationOut])
+def order_notifications(order_id: int, user: dict = Depends(get_current_user),
+                        service: CheckoutService = Depends(get_checkout_service),
+                        notifications: NotificationService = Depends(get_notification_service)):
+    try:
+        order = service.get_order(user["id"], order_id)
+    except OrderNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    return notifications.latest_for_order(user["id"], order.order_number)

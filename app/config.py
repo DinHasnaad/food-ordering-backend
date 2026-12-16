@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     frontend_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # Kafka (#77): where the broker is. docker compose makes it localhost:9092 on the laptop.
     kafka_bootstrap_servers: str = "localhost:9092"
+    # MongoDB (#32, #35): where the NoSQL database is (docker compose: localhost:27017),
+    # and the name of SnackTrack's database inside it
+    mongo_url: str = "mongodb://localhost:27017"
+    mongo_db_name: str = "snacktrack"
     model_config = SettingsConfigDict(env_file=".env")
 
 
