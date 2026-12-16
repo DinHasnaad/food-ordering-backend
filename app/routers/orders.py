@@ -14,7 +14,9 @@ from app.repositories.order_repository import OrderRepository
 from app.repositories.platform_settings_repository import PlatformSettingsRepository
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
-from app.schemas.order import CheckoutQuote, DeliveryDetails, OrderOut, PlacedOrderOut
+from app.routers.location import postcode_breaker
+from app.postcode_client import PostcodeClient
+from app.schemas.order import CheckoutQuote, DeliveryDetails, OrderOut, OrderSummary, PlacedOrderOut
 from app.services.checkout_service import (CheckoutError, CheckoutService, OrderNotFoundError,
                                            PaymentFailedError)
 
@@ -23,11 +25,13 @@ router = APIRouter(prefix="/api", tags=["Checkout and orders"])
 
 # Builds a CheckoutService with all the real repositories, sharing ONE database session
 # (that is what lets the order, its lines and its payment go into the same transaction),
-# plus the real Stripe client using the secret key from .env
+# plus the real Stripe client using the secret key from .env, and the postcode client
+# (sharing the app's ONE postcode circuit breaker) for the delivery countdown (#54)
 def get_checkout_service(db: Session = Depends(get_db)) -> CheckoutService:
     return CheckoutService(CartRepository(db), RestaurantRepository(db), OrderRepository(db),
                            PlatformSettingsRepository(db), UserRepository(db),
-                           StripePaymentClient(settings.stripe_secret_key))
+                           StripePaymentClient(settings.stripe_secret_key),
+                           postcode_client=PostcodeClient(postcode_breaker))
 
 
 # GET /api/checkout -> the cart, the price breakup and my saved address and phone
@@ -70,3 +74,22 @@ def confirm_payment(order_id: int,
         raise HTTPException(status_code=402, detail=str(error))
     except PaymentServiceError as error:
         raise HTTPException(status_code=503, detail=str(error))
+
+
+# GET /api/orders -> my orders, newest first (#33)
+@router.get("/orders", response_model=list[OrderSummary])
+def my_orders(user: dict = Depends(get_current_user),
+              service: CheckoutService = Depends(get_checkout_service)):
+    return service.list_orders(user["id"])
+
+
+# GET /api/orders/{order_id} -> one of my orders with its dishes and countdown (#33, #54).
+# 404 if it is not mine.
+@router.get("/orders/{order_id}", response_model=OrderOut)
+def my_order(order_id: int,
+             user: dict = Depends(get_current_user),
+             service: CheckoutService = Depends(get_checkout_service)):
+    try:
+        return service.get_order(user["id"], order_id)
+    except OrderNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))

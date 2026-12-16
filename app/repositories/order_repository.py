@@ -15,11 +15,20 @@ class OrderRepository(BaseRepository):
     def __init__(self, db: Session):
         self.db = db
 
-    # SELECT * FROM orders WHERE id = ?  (with its lines and payments)
+    # SELECT * FROM orders WHERE id = ?  (with its lines, payments and restaurant)
     def get_by_id(self, item_id: int):
         query = (select(Order).where(Order.id == item_id)
-                 .options(selectinload(Order.items), selectinload(Order.payments)))
+                 .options(selectinload(Order.items), selectinload(Order.payments),
+                          selectinload(Order.restaurant)))
         return self.db.scalars(query).first()
+
+    # EXTRA (#33): one customer's orders, newest first, with payments and restaurant
+    # (selectinload = 1 extra query for all payments and 1 for all restaurants, no N+1)
+    def list_for_user(self, user_id: int):
+        query = (select(Order).where(Order.user_id == user_id)
+                 .options(selectinload(Order.payments), selectinload(Order.restaurant))
+                 .order_by(Order.id.desc()))
+        return self.db.scalars(query).all()
 
     # SELECT * FROM orders
     def list(self):

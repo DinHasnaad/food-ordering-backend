@@ -69,6 +69,25 @@ class OrderOut(BaseModel):
     delivery_postcode: str
     phone: str
     created_at: datetime
+    # NEW (#33, #54): payment and countdown
+    payment_status: str | None = None              # "pending", "succeeded" or "failed"
+    paid_at: datetime | None = None                # empty until paid
+    estimated_delivery_at: datetime | None = None  # when the food should arrive
+    ready_at: datetime | None = None               # when the kitchen should be done
+    pickup_at: datetime | None = None              # when the rider should collect it
+    server_time: datetime | None = None            # the backend's clock right now
+
+
+# NEW (#33): one line on the My orders page (the details come from GET /api/orders/{id})
+class OrderSummary(BaseModel):
+    id: int
+    order_number: str
+    restaurant_name: str
+    created_at: datetime
+    total: float
+    status: str                                    # "pending", "paid", "preparing", ...
+    payment_status: str | None                     # "failed" -> show "Payment failed"
+    estimated_delivery_at: datetime | None
 
 
 # NEW (#41 part 2): what POST /api/orders sends back: the order PLUS the Stripe

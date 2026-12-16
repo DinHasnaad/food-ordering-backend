@@ -3,7 +3,7 @@
 # and a FAKE Stripe client (no internet, no Stripe key).
 # It reuses the fake restaurants, dishes and cart from test_cart.py.
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -20,7 +20,8 @@ from tests.test_cart import MONDAY_NOON, FakeCartRepository, FakeRestaurantRepos
 class FakeSettingsRepository:
     def __init__(self):
         self.row = SimpleNamespace(service_fee_percent=5, surcharge_on=False,
-                                   surcharge_amount=0.50, surcharge_label="Rain surcharge")
+                                   surcharge_amount=0.50, surcharge_label="Rain surcharge",
+                                   demo_speed=1)                  # 1 = real time
 
     def get(self):
         return self.row
@@ -39,6 +40,7 @@ class FakeOrderRepository:
     def __init__(self, fail_on_line=None):
         self.orders = []
         self.fail_on_line = fail_on_line
+        self.restaurant_repo = None      # set by make_service, to fill in order.restaurant
 
     def create_with_items(self, order, items, payment=None):
         saved_lines = []
@@ -49,12 +51,18 @@ class FakeOrderRepository:
         order.id = len(self.orders) + 1
         order.items = saved_lines
         order.payments = [payment] if payment is not None else []
+        # What relationship() does for real: fill in order.restaurant
+        order.restaurant = self.restaurant_repo.get_by_id(order.restaurant_id)
         order.created_at = datetime(2026, 12, 15, 12, 0)
         self.orders.append(order)                              # only saved if all lines worked
         return order
 
     def get_by_id(self, item_id):
         return next((order for order in self.orders if order.id == item_id), None)
+
+    def list_for_user(self, user_id):
+        mine = [order for order in self.orders if order.user_id == user_id]
+        return sorted(mine, key=lambda order: order.id, reverse=True)     # newest first
 
     def mark_paid(self, order, payment):
         order.status = "paid"
@@ -82,17 +90,33 @@ class FakePaymentClient:
         return self.status, amount
 
 
-# Helper: a fresh service with fakes; Wrap Rapid's delivery fee is £1.49
-def make_service(order_repo=None):
+# Fake postcodes.io: every postcode is at the same spot (lat, lng),
+# or broken=True pretends postcodes.io is down
+class FakePostcodeClient:
+    def __init__(self, lat=51.5390, lng=-0.1426, broken=False):
+        self.lat, self.lng, self.broken = lat, lng, broken
+
+    def lookup(self, postcode):
+        if self.broken:
+            raise RuntimeError("postcodes.io is down")
+        return self.lat, self.lng, postcode
+
+
+# Helper: a fresh service with fakes; Wrap Rapid's delivery fee is £1.49.
+# Every restaurant is at Camden Town station (51.5390, -0.1426).
+def make_service(order_repo=None, postcode_client=None):
     restaurant_repo = FakeRestaurantRepository()
+    order_repo = order_repo or FakeOrderRepository()
+    order_repo.restaurant_repo = restaurant_repo
     for restaurant in restaurant_repo.restaurants.values():
         restaurant.delivery_fee = 1.49
+        restaurant.latitude, restaurant.longitude = 51.5390, -0.1426
     for dish in restaurant_repo.dishes.values():
         dish.prep_minutes = 7
     cart_repo = FakeCartRepository(restaurant_repo)
-    service = CheckoutService(cart_repo, restaurant_repo, order_repo or FakeOrderRepository(),
+    service = CheckoutService(cart_repo, restaurant_repo, order_repo,
                               FakeSettingsRepository(), FakeUserRepository(), FakePaymentClient(),
-                              now=MONDAY_NOON)
+                              now=MONDAY_NOON, postcode_client=postcode_client)
     cart = CartService(cart_repo, restaurant_repo, now=MONDAY_NOON)
     return service, cart
 
@@ -232,3 +256,80 @@ def test_confirm_twice_is_safe():
     service.confirm_payment(1, placed.id)
     service.payment_client.status = "requires_payment_method"      # would fail if asked again
     assert service.confirm_payment(1, placed.id).status == "paid"  # but we don't ask again
+
+
+# Helper: put 1 dish in the cart, place the order and pay it. Returns the paid order.
+def place_and_pay(service, cart, user_id=1):
+    cart.add_item(user_id, CartAdd(menu_item_id=1))
+    placed = service.place_order(user_id, DETAILS)
+    return service.confirm_payment(user_id, placed.id)
+
+
+# Rule 13: no postcode lookup -> prep 7 + pickup 5 + standard travel 10 = 22 minutes after paying
+def test_paid_order_gets_delivery_estimate():
+    service, cart = make_service()
+    order = place_and_pay(service, cart)
+    assert order.paid_at == MONDAY_NOON
+    assert order.ready_at == MONDAY_NOON + timedelta(minutes=7)        # longest prep
+    assert order.pickup_at == MONDAY_NOON + timedelta(minutes=12)      # + 5 pickup
+    assert order.estimated_delivery_at == MONDAY_NOON + timedelta(minutes=22)
+
+
+# Rule 13: travel time from the real distance. ~0.6 miles away -> 5 min (the minimum): 7 + 5 + 5 = 17
+def test_estimate_uses_distance_to_postcode():
+    service, cart = make_service(postcode_client=FakePostcodeClient(lat=51.5470, lng=-0.1426))
+    order = place_and_pay(service, cart)
+    assert order.estimated_delivery_at == MONDAY_NOON + timedelta(minutes=17)
+
+
+# Rule 13: postcodes.io down -> the payment still works, with the standard travel time
+def test_postcode_lookup_down_still_pays():
+    service, cart = make_service(postcode_client=FakePostcodeClient(broken=True))
+    order = place_and_pay(service, cart)
+    assert order.status == "paid"
+    assert order.estimated_delivery_at == MONDAY_NOON + timedelta(minutes=22)
+
+
+# Rule 13: demo speed 10 -> 22 minutes play out in 2.2 minutes
+def test_demo_speed_makes_the_clock_faster():
+    service, cart = make_service()
+    service.settings_repo.row.demo_speed = 10
+    order = place_and_pay(service, cart)
+    assert order.estimated_delivery_at == MONDAY_NOON + timedelta(minutes=2.2)
+    assert order.ready_at == MONDAY_NOON + timedelta(minutes=0.7)      # steps sped up too
+
+
+# Rule 12/13: a failed payment never starts the countdown
+def test_failed_payment_has_no_estimate():
+    service, cart = make_service()
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    placed = service.place_order(1, DETAILS)
+    service.payment_client.status = "requires_payment_method"
+    with pytest.raises(PaymentFailedError):
+        service.confirm_payment(1, placed.id)
+    order = service.get_order(1, placed.id)
+    assert order.estimated_delivery_at is None
+    assert order.payment_status == "failed"
+
+
+# Rule 14: My orders = only MY orders, newest first
+def test_my_orders_newest_first_and_only_mine():
+    service, cart = make_service()
+    place_and_pay(service, cart, user_id=1)                        # order 1
+    place_and_pay(service, cart, user_id=2)                        # order 2 (someone else)
+    place_and_pay(service, cart, user_id=1)                        # order 3
+    orders = service.list_orders(1)
+    assert [order.order_number for order in orders] == ["ST-10003", "ST-10001"]
+    assert orders[0].restaurant_name == "Wrap Rapid"
+    assert orders[0].status == "paid"
+
+
+# Rule 15: opening someone else's order (or one that doesn't exist) -> not found
+def test_cannot_open_someone_elses_order():
+    service, cart = make_service()
+    paid = place_and_pay(service, cart, user_id=1)
+    assert service.get_order(1, paid.id).order_number == "ST-10001"
+    with pytest.raises(OrderNotFoundError):
+        service.get_order(2, paid.id)
+    with pytest.raises(OrderNotFoundError):
+        service.get_order(1, 999)
