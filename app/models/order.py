@@ -34,6 +34,13 @@ class Order(Base):
 
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
+    # The live countdown (#54). Both stay empty until the payment succeeds.
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+    estimated_delivery_at = Column(DateTime(timezone=True), nullable=True)
+
+    # order.restaurant = the restaurant row (many orders -> one restaurant) (NEW, #33)
+    restaurant = relationship("Restaurant")
+
     # order.items = the order's lines (one-to-many)
     items = relationship("OrderItem", order_by="OrderItem.id")
     # order.payments = the Stripe payments for this order (one-to-many) (NEW, #41 part 2)

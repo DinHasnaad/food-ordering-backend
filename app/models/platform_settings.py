@@ -16,3 +16,6 @@ class PlatformSettings(Base):
     surcharge_on = Column(Boolean, nullable=False)                   # True = add the surcharge
     surcharge_amount = Column(Numeric(6, 2), nullable=False)        # e.g. 0.50
     surcharge_label = Column(String(50), nullable=False)            # e.g. "Rain surcharge"
+    # Demo speed (#54): 1 = real time. 10 = the clock runs 10 times faster,
+    # so a 25-minute delivery plays out in 2.5 minutes during a demo.
+    demo_speed = Column(Integer, nullable=False, server_default="1")

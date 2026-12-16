@@ -10,14 +10,16 @@
 #   3. POST /api/orders/{id}/confirm-payment: we ASK STRIPE whether it was paid.
 #      Paid -> order "paid" and cart emptied. Not paid -> 402, cart kept, try again.
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.order import Order, OrderItem, order_number
 from app.models.payment import Payment
+from app.delivery_time import PICKUP_MINUTES, delivery_minutes
+from app.distance import miles_between
 from app.opening_hours import open_status, uk_now
 from app.schemas.order import (CheckoutQuote, DeliveryDetails, OrderItemOut, OrderOut,
-                               PlacedOrderOut, PriceBreakup)
+                               OrderSummary, PlacedOrderOut, PriceBreakup)
 from app.services.cart_service import CartService
 
 PENNY = Decimal("0.01")
@@ -52,9 +54,12 @@ class CheckoutService:
     # All the repositories are passed in, so a test can pass fakes instead.
     # "now" can be given by a test; normally None = UK time right now.
     # payment_client talks to Stripe; a test passes a fake one.
+    # postcode_client (NEW, #54) finds where the delivery postcode is, for the travel time;
+    # None = don't look it up (a test, or postcodes.io not wanted): a standard travel time is used.
     def __init__(self, cart_repo, restaurant_repo, order_repo, settings_repo, user_repo,
-                 payment_client, now: datetime | None = None):
+                 payment_client, now: datetime | None = None, postcode_client=None):
         self.payment_client = payment_client
+        self.postcode_client = postcode_client
         self.cart_repo = cart_repo
         self.restaurant_repo = restaurant_repo
         self.order_repo = order_repo
@@ -172,8 +177,9 @@ class CheckoutService:
             raise OrderNotFoundError("Order not found")
         restaurant = self.restaurant_repo.get_by_id(order.restaurant_id)
 
-        # Rule 10: already paid? Just send it back (pressing twice does no harm)
-        if order.status == "paid":
+        # Rule 10: already paid? Just send it back (pressing twice does no harm).
+        # Any status after "pending" (paid, preparing, ...) means it was paid.
+        if order.status != "pending":
             return self.to_order_out(order, restaurant.name)
 
         # Rule 11: NEVER trust the browser saying "I paid". Ask Stripe what really happened,
@@ -184,6 +190,9 @@ class CheckoutService:
             # Paid: empty the cart AND mark the order paid in ONE transaction
             # (commit=False: the cart delete waits for mark_paid's commit)
             self.cart_repo.clear(user_id, commit=False)
+            # Rule 13 (#54): start the countdown. Saved in the same commit as "paid".
+            order.paid_at = self.utc_now()
+            order.estimated_delivery_at = self.estimate_delivery(order, restaurant)
             order = self.order_repo.mark_paid(order, payment)
             return self.to_order_out(order, restaurant.name)
 
@@ -191,6 +200,59 @@ class CheckoutService:
         # and the cart is KEPT, so the customer can try again.
         self.order_repo.mark_payment_failed(payment)
         raise PaymentFailedError("Payment failed, please try again")
+
+    # The time right now in UTC (a test can fix "now"). The database saves times in UTC;
+    # the browser shows them in the customer's own time zone.
+    def utc_now(self) -> datetime:
+        return (self.now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+
+    # Rule 13 (#54): arrival time = paid time + (longest prep + 5 min pickup + travel) / demo speed.
+    # Travel comes from the distance between the restaurant and the delivery postcode.
+    def estimate_delivery(self, order, restaurant) -> datetime:
+        miles = None                       # None = distance unknown -> standard travel time
+        if self.postcode_client is not None:
+            try:
+                lat, lng, _ = self.postcode_client.lookup(order.delivery_postcode.replace(" ", ""))
+                miles = miles_between(restaurant.latitude, restaurant.longitude, lat, lng)
+            except Exception:
+                # postcodes.io down or postcode unknown: the payment must still go through
+                miles = None
+        minutes = delivery_minutes([item.prep_minutes for item in order.items], miles)
+        speed = self.settings_repo.get().demo_speed or 1     # 1 = real time
+        return order.paid_at + timedelta(minutes=minutes / speed)
+
+    # For the status steps (#54): when the food should be ready (extra_minutes=0)
+    # or picked up by the rider (extra_minutes=5). Same demo speed as the countdown.
+    # None until the order is paid.
+    def step_time(self, order, extra_minutes: int) -> datetime | None:
+        if order.paid_at is None:
+            return None
+        longest_prep = max(item.prep_minutes for item in order.items)
+        speed = self.settings_repo.get().demo_speed or 1
+        return order.paid_at + timedelta(minutes=(longest_prep + extra_minutes) / speed)
+
+    # GET /api/orders (#33): my orders, newest first (Rule 14)
+    def list_orders(self, user_id: int) -> list[OrderSummary]:
+        orders = self.order_repo.list_for_user(user_id)
+        return [OrderSummary(
+                    id=order.id,
+                    order_number=order_number(order.id),
+                    restaurant_name=order.restaurant.name,
+                    created_at=order.created_at,
+                    total=float(order.total),
+                    status=order.status,
+                    payment_status=order.payments[-1].status if order.payments else None,
+                    estimated_delivery_at=order.estimated_delivery_at,
+                )
+                for order in orders]
+
+    # GET /api/orders/{id} (#33, #54): one of MY orders, with the countdown times
+    def get_order(self, user_id: int, order_id: int) -> OrderOut:
+        # Rule 15: someone else's order (or no such order) -> 404, same as Rule 9
+        order = self.order_repo.get_by_id(order_id)
+        if order is None or order.user_id != user_id:
+            raise OrderNotFoundError("Order not found")
+        return self.to_order_out(order, order.restaurant.name)
 
     # Turns an Order row into the OrderOut shape the browser gets
     def to_order_out(self, order, restaurant_name: str) -> OrderOut:
@@ -218,4 +280,11 @@ class CheckoutService:
             delivery_postcode=order.delivery_postcode,
             phone=order.phone,
             created_at=order.created_at,
+            # NEW (#54): the countdown. server_time lets the browser correct a wrong laptop clock.
+            payment_status=order.payments[-1].status if order.payments else None,
+            paid_at=order.paid_at,
+            ready_at=self.step_time(order, 0),
+            pickup_at=self.step_time(order, PICKUP_MINUTES),
+            estimated_delivery_at=order.estimated_delivery_at,
+            server_time=self.utc_now(),
         )
