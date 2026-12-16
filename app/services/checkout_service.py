@@ -56,9 +56,12 @@ class CheckoutService:
     # payment_client talks to Stripe; a test passes a fake one.
     # postcode_client (NEW, #54) finds where the delivery postcode is, for the travel time;
     # None = don't look it up (a test, or postcodes.io not wanted): a standard travel time is used.
+    # event_publisher (NEW, #77) sends "order paid" to Kafka; None = don't send (most tests).
     def __init__(self, cart_repo, restaurant_repo, order_repo, settings_repo, user_repo,
-                 payment_client, now: datetime | None = None, postcode_client=None):
+                 payment_client, now: datetime | None = None, postcode_client=None,
+                 event_publisher=None):
         self.payment_client = payment_client
+        self.event_publisher = event_publisher
         self.postcode_client = postcode_client
         self.cart_repo = cart_repo
         self.restaurant_repo = restaurant_repo
@@ -206,12 +209,38 @@ class CheckoutService:
             order.ready_at = order.paid_at + timedelta(minutes=longest_prep / speed)
             order.pickup_at = order.ready_at + timedelta(minutes=PICKUP_MINUTES / speed)
             order = self.order_repo.mark_paid(order, payment)
+            # Rule 17 (#77): tell everyone else "this order is paid", AFTER the commit
+            # (so a consumer never sees an order that isn't saved yet).
+            # publish() never raises: if Kafka is down the payment still succeeds.
+            if self.event_publisher is not None:
+                self.event_publisher.publish(order_number(order.id),
+                                             self.order_paid_event(order, restaurant))
             return self.to_order_out(order, restaurant.name)
 
         # Rule 12: not paid -> the payment is "failed", the order stays "pending"
         # and the cart is KEPT, so the customer can try again.
         self.order_repo.mark_payment_failed(payment)
         raise PaymentFailedError("Payment failed, please try again")
+
+    # Rule 17 (#77): the "order paid" event. Plain JSON (text and numbers only):
+    # Decimal money becomes a string like "7.25" so no pennies are lost,
+    # and times become ISO text like "2026-12-16T13:55:00+00:00".
+    def order_paid_event(self, order, restaurant) -> dict:
+        return {
+            "event": "order_paid",
+            "order_id": order.id,
+            "order_number": order_number(order.id),
+            "user_id": order.user_id,
+            "restaurant_id": restaurant.id,
+            "restaurant_name": restaurant.name,
+            "total": str(order.total),
+            "items": [{"name": item.name, "size": item.size_name, "quantity": item.quantity}
+                      for item in order.items],
+            "paid_at": order.paid_at.isoformat(),
+            "ready_at": order.ready_at.isoformat(),
+            "pickup_at": order.pickup_at.isoformat(),
+            "estimated_delivery_at": order.estimated_delivery_at.isoformat(),
+        }
 
     # The time right now in UTC (a test can fix "now"). The database saves times in UTC;
     # the browser shows them in the customer's own time zone.

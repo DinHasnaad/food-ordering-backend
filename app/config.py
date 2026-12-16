@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     # separated by commas. The default is the React site on the laptop; on AWS,
     # .env gets the real address instead (no code change needed).
     frontend_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Kafka (#77): where the broker is. docker compose makes it localhost:9092 on the laptop.
+    kafka_bootstrap_servers: str = "localhost:9092"
     model_config = SettingsConfigDict(env_file=".env")
 
 

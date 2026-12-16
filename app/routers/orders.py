@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.event_publisher import KafkaEventPublisher
 from app.payment_client import PaymentServiceError, StripePaymentClient
 from app.repositories.cart_repository import CartRepository
 from app.repositories.order_repository import OrderRepository
@@ -22,16 +23,22 @@ from app.services.checkout_service import (CheckoutError, CheckoutService, Order
 
 router = APIRouter(prefix="/api", tags=["Checkout and orders"])
 
+# ONE Kafka publisher for the whole app (#77), made once here and shared by every request,
+# so we keep one connection to Kafka instead of opening a new one for each payment
+event_publisher = KafkaEventPublisher(settings.kafka_bootstrap_servers)
+
 
 # Builds a CheckoutService with all the real repositories, sharing ONE database session
 # (that is what lets the order, its lines and its payment go into the same transaction),
 # plus the real Stripe client using the secret key from .env, and the postcode client
-# (sharing the app's ONE postcode circuit breaker) for the delivery countdown (#54)
+# (sharing the app's ONE postcode circuit breaker) for the delivery countdown (#54),
+# and the Kafka publisher for the "order paid" event (#77)
 def get_checkout_service(db: Session = Depends(get_db)) -> CheckoutService:
     return CheckoutService(CartRepository(db), RestaurantRepository(db), OrderRepository(db),
                            PlatformSettingsRepository(db), UserRepository(db),
                            StripePaymentClient(settings.stripe_secret_key),
-                           postcode_client=PostcodeClient(postcode_breaker))
+                           postcode_client=PostcodeClient(postcode_breaker),
+                           event_publisher=event_publisher)
 
 
 # GET /api/checkout -> the cart, the price breakup and my saved address and phone
