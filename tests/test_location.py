@@ -104,6 +104,10 @@ def make_restaurant(id, name, latitude, longitude, radius):
 
 
 class FakeRestaurantRepository:
+    # NEW (#72): longest dish prep per restaurant id (every fake restaurant: 7 minutes)
+    def longest_prep_by_restaurant(self):
+        return {1: 7, 2: 7, 3: 7}
+
     def list(self):
         return [
             make_restaurant(1, "Far Away", 51.5600, -0.1400, 3),     # about 1.3 miles north
@@ -131,3 +135,30 @@ def test_no_location_shows_all_without_distance():
     cards = service.list_restaurants(now=MONDAY_NOON)
     assert len(cards) == 3
     assert cards[0].distance_miles is None
+
+
+
+# ---------- #72: quick restaurants (20 min or less) first, slower ones after ----------
+
+class FakeQuickSlowRepository:
+    def longest_prep_by_restaurant(self):
+        return {1: 7, 2: 12, 3: 7}
+
+    def list(self):
+        return [
+            # 0.0 miles, prep 12 -> 12 + 5 + 5 = 22 min: SLOW even though it's nearest
+            make_restaurant(2, "Slow Pizza", 51.5415, -0.1460, 3),
+            # ~1.3 miles, prep 7 -> 7 + 5 + 5 = 17 min: QUICK
+            make_restaurant(1, "Quick Wraps", 51.5600, -0.1400, 3),
+            # ~3 miles but radius 2 -> not shown at all
+            make_restaurant(3, "Too Far", 51.5000, -0.1200, 2),
+        ]
+
+
+# Rules 11 and 12: quick first (even if further away), then slow with its minutes; outside radius hidden
+def test_quick_restaurants_first_then_slower_ones():
+    service = RestaurantService(FakeQuickSlowRepository())
+    cards = service.list_restaurants(now=MONDAY_NOON, latitude=CUSTOMER[0], longitude=CUSTOMER[1])
+    assert [card.name for card in cards] == ["Quick Wraps", "Slow Pizza"]
+    assert cards[0].estimated_minutes == 17 and cards[0].is_quick is True
+    assert cards[1].estimated_minutes == 22 and cards[1].is_quick is False

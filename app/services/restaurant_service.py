@@ -8,6 +8,7 @@ from app.models.allergen import UK_ALLERGENS  # NEW (#55): the 14 allowed allerg
 from datetime import datetime
 
 from app.distance import miles_between      # NEW (#17)
+from app.delivery_time import QUICK_MINUTES, delivery_minutes   # NEW (#72)
 from app.opening_hours import open_status, uk_now
 from app.schemas.restaurant import MenuItemOut, MenuSection, RestaurantCard, RestaurantMenu
 
@@ -121,14 +122,20 @@ class RestaurantService:
         # "is not None" (not just "if latitude"), because 0.0 is a real latitude
         know_location = latitude is not None and longitude is not None
         cards = []
+        # NEW (#72): each restaurant's longest dish prep time, fetched ONCE for all of them
+        longest_prep = self.restaurant_repo.longest_prep_by_restaurant() if know_location else {}
         for restaurant in self.restaurant_repo.list():
             distance = None
+            minutes = None
             if know_location:
                 distance = miles_between(latitude, longitude,
                                          restaurant.latitude, restaurant.longitude)
                 # Rule 6: skip a restaurant whose delivery radius doesn't reach the customer
                 if distance > restaurant.delivery_radius_miles:
                     continue   # "continue" = skip to the next restaurant in the loop
+                # Rule 11 (#72): about how long to the door = longest prep + pickup + travel
+                # (the same sum as the order countdown). A restaurant with no dishes counts as 0 prep.
+                minutes = delivery_minutes([longest_prep.get(restaurant.id, 0)], distance)
             is_open, open_label = open_status(restaurant.opening_hours, now)
             cards.append(
                 RestaurantCard(
@@ -142,11 +149,16 @@ class RestaurantService:
                     open_label=open_label,
                     # round(..., 1) = one decimal place, e.g. 0.43 -> 0.4
                     distance_miles=round(distance, 1) if distance is not None else None,
+                    estimated_minutes=minutes,
+                    is_quick=(minutes <= QUICK_MINUTES) if minutes is not None else None,
                 )
             )
         # Rule 7: nearest first (only when we know the location)
         if know_location:
             cards = sorted(cards, key=lambda card: card.distance_miles)
+            # Rule 12 (#72): quick ones (20 min or less) BEFORE slower ones.
+            # sorted keeps the order inside each group, so each group stays nearest first.
+            cards = sorted(cards, key=lambda card: not card.is_quick)
         # Rule 5: open restaurants first, then closed ones.
         # sorted keeps the order inside each group, so each group stays nearest first.
         return sorted(cards, key=lambda card: not card.is_open)

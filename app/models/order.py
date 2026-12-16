@@ -37,6 +37,11 @@ class Order(Base):
     # The live countdown (#54). Both stay empty until the payment succeeds.
     paid_at = Column(DateTime(timezone=True), nullable=True)
     estimated_delivery_at = Column(DateTime(timezone=True), nullable=True)
+    # NEW (#54, #32): when the food should be ready and when the rider collects it.
+    # Saved at payment (with that moment's demo speed), so the steps never change afterwards.
+    # Tomorrow's Kafka status mover uses them to move the order on.
+    ready_at = Column(DateTime(timezone=True), nullable=True)
+    pickup_at = Column(DateTime(timezone=True), nullable=True)
 
     # order.restaurant = the restaurant row (many orders -> one restaurant) (NEW, #33)
     restaurant = relationship("Restaurant")
