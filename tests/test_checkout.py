@@ -111,6 +111,7 @@ def make_service(order_repo=None, postcode_client=None):
     for restaurant in restaurant_repo.restaurants.values():
         restaurant.delivery_fee = 1.49
         restaurant.latitude, restaurant.longitude = 51.5390, -0.1426
+        restaurant.delivery_radius_miles = 3
     for dish in restaurant_repo.dishes.values():
         dish.prep_minutes = 7
     cart_repo = FakeCartRepository(restaurant_repo)
@@ -333,3 +334,31 @@ def test_cannot_open_someone_elses_order():
         service.get_order(2, paid.id)
     with pytest.raises(OrderNotFoundError):
         service.get_order(1, 999)
+
+
+# Rule 16: a delivery postcode outside the restaurant's radius is refused, and nothing is saved
+def test_postcode_outside_radius_is_refused():
+    # Ilford is about 9.5 miles from Camden; the radius is 3 miles
+    service, cart = make_service(postcode_client=FakePostcodeClient(lat=51.5617, lng=0.0822))
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    with pytest.raises(CheckoutError, match="doesn't deliver to"):
+        service.place_order(1, DETAILS)
+    assert service.order_repo.orders == []
+    assert service.payment_client.created == []          # Stripe was never asked
+
+
+# Rule 16: postcodes.io down -> we can't check the distance, so the order still goes through
+def test_radius_check_skipped_when_postcodes_down():
+    service, cart = make_service(postcode_client=FakePostcodeClient(broken=True))
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    assert service.place_order(1, DETAILS).status == "pending"
+
+
+# Rule 13: the step times are SAVED at payment, so changing the demo speed later doesn't move them
+def test_step_times_saved_at_payment():
+    service, cart = make_service()
+    order = place_and_pay(service, cart)
+    service.settings_repo.row.demo_speed = 10                      # changed AFTER paying
+    again = service.get_order(1, order.id)
+    assert again.ready_at == MONDAY_NOON + timedelta(minutes=7)
+    assert again.estimated_delivery_at == MONDAY_NOON + timedelta(minutes=22)

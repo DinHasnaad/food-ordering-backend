@@ -119,6 +119,13 @@ class CheckoutService:
     def place_order(self, user_id: int, details: DeliveryDetails) -> PlacedOrderOut:
         lines, restaurant = self.check_cart(user_id)
 
+        # Rule 16 (#72): the restaurant must deliver to this postcode (inside its radius).
+        # If we can't look the postcode up (postcodes.io down), we let the order through.
+        miles = self.miles_to(restaurant, details.postcode)
+        if miles is not None and miles > restaurant.delivery_radius_miles:
+            raise CheckoutError(f"{restaurant.name} doesn't deliver to {details.postcode} "
+                                f"({miles:.1f} miles away). Please choose a restaurant near you.")
+
         # Copy each cart line into an order line, with today's price (Rule 7: the order keeps it)
         items = []
         items_subtotal = Decimal("0")
@@ -193,6 +200,11 @@ class CheckoutService:
             # Rule 13 (#54): start the countdown. Saved in the same commit as "paid".
             order.paid_at = self.utc_now()
             order.estimated_delivery_at = self.estimate_delivery(order, restaurant)
+            # Saved now (with today's demo speed), so the step times never change afterwards
+            speed = self.settings_repo.get().demo_speed or 1
+            longest_prep = max(item.prep_minutes for item in order.items)
+            order.ready_at = order.paid_at + timedelta(minutes=longest_prep / speed)
+            order.pickup_at = order.ready_at + timedelta(minutes=PICKUP_MINUTES / speed)
             order = self.order_repo.mark_paid(order, payment)
             return self.to_order_out(order, restaurant.name)
 
@@ -206,30 +218,24 @@ class CheckoutService:
     def utc_now(self) -> datetime:
         return (self.now or datetime.now(timezone.utc)).astimezone(timezone.utc)
 
+    # Miles from the restaurant to a delivery postcode, or None if we can't tell
+    # (no postcode client, postcodes.io down, or an unknown postcode)
+    def miles_to(self, restaurant, postcode: str) -> float | None:
+        if self.postcode_client is None:
+            return None
+        try:
+            lat, lng, _ = self.postcode_client.lookup(postcode.replace(" ", ""))
+        except Exception:
+            return None                    # don't stop the order because postcodes.io is down
+        return miles_between(restaurant.latitude, restaurant.longitude, lat, lng)
+
     # Rule 13 (#54): arrival time = paid time + (longest prep + 5 min pickup + travel) / demo speed.
     # Travel comes from the distance between the restaurant and the delivery postcode.
     def estimate_delivery(self, order, restaurant) -> datetime:
-        miles = None                       # None = distance unknown -> standard travel time
-        if self.postcode_client is not None:
-            try:
-                lat, lng, _ = self.postcode_client.lookup(order.delivery_postcode.replace(" ", ""))
-                miles = miles_between(restaurant.latitude, restaurant.longitude, lat, lng)
-            except Exception:
-                # postcodes.io down or postcode unknown: the payment must still go through
-                miles = None
+        miles = self.miles_to(restaurant, order.delivery_postcode)   # None -> standard travel time
         minutes = delivery_minutes([item.prep_minutes for item in order.items], miles)
         speed = self.settings_repo.get().demo_speed or 1     # 1 = real time
         return order.paid_at + timedelta(minutes=minutes / speed)
-
-    # For the status steps (#54): when the food should be ready (extra_minutes=0)
-    # or picked up by the rider (extra_minutes=5). Same demo speed as the countdown.
-    # None until the order is paid.
-    def step_time(self, order, extra_minutes: int) -> datetime | None:
-        if order.paid_at is None:
-            return None
-        longest_prep = max(item.prep_minutes for item in order.items)
-        speed = self.settings_repo.get().demo_speed or 1
-        return order.paid_at + timedelta(minutes=(longest_prep + extra_minutes) / speed)
 
     # GET /api/orders (#33): my orders, newest first (Rule 14)
     def list_orders(self, user_id: int) -> list[OrderSummary]:
@@ -283,8 +289,8 @@ class CheckoutService:
             # NEW (#54): the countdown. server_time lets the browser correct a wrong laptop clock.
             payment_status=order.payments[-1].status if order.payments else None,
             paid_at=order.paid_at,
-            ready_at=self.step_time(order, 0),
-            pickup_at=self.step_time(order, PICKUP_MINUTES),
+            ready_at=order.ready_at,
+            pickup_at=order.pickup_at,
             estimated_delivery_at=order.estimated_delivery_at,
             server_time=self.utc_now(),
         )

@@ -73,3 +73,7 @@ class RestaurantCard(BaseModel):
     open_label: str
     # NEW (#17): miles from the customer, e.g. 0.4. None when we don't know where they are.
     distance_miles: float | None = None
+    # NEW (#72): about how many minutes from ordering to the door, and whether that is
+    # within SnackTrack's 20-minute promise. None when we don't know where they are.
+    estimated_minutes: int | None = None
+    is_quick: bool | None = None

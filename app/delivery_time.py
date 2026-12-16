@@ -6,6 +6,7 @@ PICKUP_MINUTES = 5          # the rider collects the food from the restaurant
 MINUTES_PER_MILE = 4        # rough London riding speed
 MIN_TRAVEL_MINUTES = 5      # even a very short trip takes about 5 minutes
 UNKNOWN_TRAVEL_MINUTES = 10 # used when we can't find the delivery postcode
+QUICK_MINUTES = 20          # SnackTrack's promise: food in about 20 minutes (#72)
 
 
 # Travel time for a distance in miles, e.g. 0.5 miles -> 5 min, 2 miles -> 8 min.
