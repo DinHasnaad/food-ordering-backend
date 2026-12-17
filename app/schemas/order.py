@@ -113,6 +113,7 @@ class OrderSummary(BaseModel):
     payment_status: str | None                     # "failed" -> show "Payment failed"
     estimated_delivery_at: datetime | None
     promised_at: datetime | None = None   # NEW (#54): the time shown to the customer
+    my_stars: int | None = None           # NEW (#38): my rating, None = not rated yet
 
 
 # NEW (#41 part 2): what POST /api/orders sends back: the order PLUS the Stripe

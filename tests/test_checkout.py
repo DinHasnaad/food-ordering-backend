@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.models.rating import Rating      # NEW (#38)
 from app.schemas.cart import CartAdd
 from app.schemas.order import DeliveryDetails
 from app.services.cart_service import CartService
@@ -440,3 +441,12 @@ def test_no_estimate_for_empty_cart():
     service, _ = make_service()
     with pytest.raises(CheckoutError, match="empty"):
         service.estimate(1, "NW1 8AH")
+
+
+# NEW (#38): My orders shows my stars for a rated order, None for one not rated yet
+def test_my_orders_shows_my_stars():
+    service, cart = make_service()
+    order = place_and_pay(service, cart)
+    assert service.list_orders(1)[0].my_stars is None
+    service.order_repo.get_by_id(order.id).rating = Rating(stars=4)
+    assert service.list_orders(1)[0].my_stars == 4

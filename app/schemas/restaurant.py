@@ -59,6 +59,9 @@ class RestaurantMenu(BaseModel):
     is_open: bool              # worked out from opening_hours and UK time (#28)
     open_label: str            # e.g. "Open until 23:00" or "Closed, opens at 11:00"
     sections: list[MenuSection]
+    # NEW (#38): average stars (e.g. 4.3) and how many ratings; None + 0 = "New"
+    rating_average: float | None = None
+    rating_count: int = 0
 
 
 # One restaurant card on the Home page (GET /api/restaurants)
@@ -77,3 +80,6 @@ class RestaurantCard(BaseModel):
     # within SnackTrack's 20-minute promise. None when we don't know where they are.
     estimated_minutes: int | None = None
     is_quick: bool | None = None
+    # NEW (#38): average stars (e.g. 4.3) and how many ratings; None + 0 = "New"
+    rating_average: float | None = None
+    rating_count: int = 0
