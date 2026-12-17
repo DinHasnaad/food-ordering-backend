@@ -126,3 +126,18 @@ class PlacedOrderOut(OrderOut):
 class OrderNotificationOut(BaseModel):
     message: str
     created_at: datetime
+
+
+# NEW (#35): one notification in the bell's list
+class BellNotificationOut(BaseModel):
+    order_id: int               # for the link to that order's page
+    order_number: str           # e.g. "ST-10012"
+    message: str
+    read: bool
+    created_at: datetime
+
+
+# NEW (#35): GET /api/notifications -> the red number + the latest notifications
+class BellOut(BaseModel):
+    unread_count: int
+    notifications: list[BellNotificationOut]

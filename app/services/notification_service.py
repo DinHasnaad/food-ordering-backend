@@ -8,11 +8,17 @@
 # Rule 3: each NEW step also creates one notification for the bell, with a friendly message
 # Rule 4: notifications delete themselves after 30 days (the TTL index in app/mongo.py)
 # Rule 5: reading notifications must never break a page: MongoDB down -> an empty list
+# Rule 6 (#35): the bell shows ONLY this customer's notifications, newest first,
+#         with the number still unread (every query is filtered by user_id)
+# Rule 7 (#35): opening the bell marks this customer's notifications as read (count -> 0);
+#         MongoDB down -> nothing happens, no error
 
 import logging
 from datetime import datetime
 
 from pymongo.errors import PyMongoError
+
+from app.models.order import order_id_from_number
 
 logger = logging.getLogger(__name__)
 
@@ -61,3 +67,24 @@ class NotificationService:
         except PyMongoError as error:
             logger.error("Could not read notifications for %s: %s", order_number, error)
             return []
+
+    # NEW (#35) Rule 6: what the bell needs: the unread count + the latest notifications.
+    # Each one also gets its order id, so the bell can link to that order's page.
+    # Rule 5: MongoDB down -> count 0 and an empty list (the navbar must never break).
+    def bell(self, user_id: int) -> dict:
+        try:
+            unread = self.notification_repo.count_unread(user_id)
+            latest = self.notification_repo.list_for_user(user_id)
+        except PyMongoError as error:
+            logger.error("Could not read the bell for user %s: %s", user_id, error)
+            return {"unread_count": 0, "notifications": []}
+        for note in latest:
+            note["order_id"] = order_id_from_number(note["order_number"])
+        return {"unread_count": unread, "notifications": latest}
+
+    # NEW (#35) Rule 7: the customer opened the bell -> all their notifications are read
+    def mark_all_read(self, user_id: int):
+        try:
+            self.notification_repo.mark_all_read(user_id)
+        except PyMongoError as error:
+            logger.error("Could not mark notifications read for user %s: %s", user_id, error)
