@@ -1,0 +1,62 @@
+# docker-compose.yml (#77)
+# Starts the 3 helper programs SnackTrack needs on the laptop, each in its own container:
+#   kafka     - the message broker: carries "order paid" events from checkout to the consumers
+#   kafka-ui  - a web page to SEE the topics and messages: http://localhost:8085
+#   mongodb   - the NoSQL database for notifications and order timelines (#32, #35)
+# PostgreSQL is NOT here: it keeps running on the laptop as before (orders and money stay there).
+#
+# Start:  docker compose up -d      (-d = in the background)
+# Check:  docker compose ps         (all 3 should say "running")
+# Stop:   docker compose down       (add -v to also delete the saved data)
+
+services:
+  kafka:
+    image: apache/kafka:4.1.1
+    container_name: snacktrack-kafka
+    ports:
+      - "9092:9092" # the FastAPI app (on the laptop) connects here
+    environment:
+      # One broker that is ALSO its own controller (KRaft mode: no ZooKeeper needed)
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # Two doors (listeners): PLAINTEXT for programs on the laptop (localhost:9092),
+      # INTERNAL for other containers such as kafka-ui (kafka:29092)
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,INTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      # Only 1 broker, so every internal topic keeps 1 copy
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # New topics get 3 partitions; consumers join their group straight away (no 3 s wait)
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - kafka-data:/var/lib/kafka/data # keeps the messages when the container restarts
+
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.4.2
+    container_name: snacktrack-kafka-ui
+    ports:
+      - "8085:8080" # open http://localhost:8085 in a browser
+    environment:
+      KAFKA_CLUSTERS_0_NAME: snacktrack
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    depends_on:
+      - kafka
+
+  mongodb:
+    image: mongo:8
+    container_name: snacktrack-mongodb
+    ports:
+      - "27017:27017" # MongoDB Compass connects to mongodb://localhost:27017
+    volumes:
+      - mongo-data:/data/db # keeps the documents when the container restarts
+
+# Named volumes: Docker stores the data here, outside the containers
+volumes:
+  kafka-data:
+  mongo-data:

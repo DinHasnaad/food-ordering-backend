@@ -362,3 +362,25 @@ def test_step_times_saved_at_payment():
     again = service.get_order(1, order.id)
     assert again.ready_at == MONDAY_NOON + timedelta(minutes=7)
     assert again.estimated_delivery_at == MONDAY_NOON + timedelta(minutes=22)
+
+
+# NEW (#54): the "How we worked it out" box: no postcode lookup -> prep 7 + pickup 5 + ride 10
+def test_paid_order_shows_how_the_time_was_worked_out():
+    service, cart = make_service()
+    order = place_and_pay(service, cart)
+    working = order.working
+    assert working.longest_prep_minutes == 7
+    assert working.longest_prep_dish == service.order_repo.orders[0].items[0].name
+    assert working.pickup_minutes == 5
+    assert working.ride_miles is None                  # postcode not looked up in this test
+    assert working.ride_minutes == 10
+    assert working.total_minutes == 22
+
+
+# NEW (#54): with a postcode lookup the ride uses the real miles (saved on the order)
+def test_working_uses_saved_miles():
+    # 0.5 miles north of Camden Town station (each 0.01 degree of latitude is ~0.69 miles)
+    service, cart = make_service(postcode_client=FakePostcodeClient(51.5462, -0.1426))
+    order = place_and_pay(service, cart)
+    assert order.working.ride_miles == 0.5
+    assert order.working.ride_minutes == 5             # 0.5 x 4 = 2, but at least 5

@@ -1,0 +1,84 @@
+# runner.py (#77)
+# The loop every consumer shares, so each consumer file only says WHAT to do with an event:
+#   1. read events from the food-orders topic as part of a consumer GROUP
+#      (each group gets its own copy of every event: the status mover and the
+#      notification consumer both see every order)
+#   2. handle each event, trying up to 3 times if it fails
+#   3. still failing -> put it on the dead-letter topic with the error, and move on
+#      (one bad event must not block every order behind it)
+#   4. commit the offsets: tell Kafka "this group has finished these events"
+
+import logging
+import time
+
+from kafka import KafkaConsumer
+from kafka.serializer import DefaultSerializer, JsonSerializer
+
+from app.config import settings
+from app.event_publisher import DEAD_LETTER_TOPIC, ORDER_TOPIC, KafkaEventPublisher
+
+logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3        # the story says: retry 3 times, then dead letter
+WAIT_SECONDS = 1        # pause between tries (e.g. the database was busy for a moment)
+
+
+# Try handle(event) up to 3 times. True = handled. False = sent to the dead-letter topic.
+# Kept as its own function (no Kafka inside) so a test can check the retry rules.
+def handle_with_retry(event: dict, handle, publisher, group_id: str,
+                      wait_seconds: float = WAIT_SECONDS) -> bool:
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            handle(event)
+            return True
+        except Exception as error:
+            logger.warning("%s: attempt %d of %d failed for %s: %s", group_id, attempt,
+                           MAX_ATTEMPTS, event.get("order_number"), error)
+            last_error = error
+            if attempt < MAX_ATTEMPTS:
+                time.sleep(wait_seconds)
+    # All 3 tries failed: keep the event (plus why it failed) on the dead-letter topic,
+    # so it can be looked at and replayed later instead of being lost
+    publisher.publish(event.get("order_number", "unknown"),
+                      {**event, "error": str(last_error), "failed_in": group_id},
+                      topic=DEAD_LETTER_TOPIC)
+    logger.error("%s: sent %s to %s", group_id, event.get("order_number"), DEAD_LETTER_TOPIC)
+    return False
+
+
+# Run a consumer until Ctrl+C.
+# handle(event)  = what to do with one event
+# on_idle()      = optional; called after every poll (about once a second),
+#                  the status mover uses it to move orders whose time has come
+def run(group_id: str, handle, on_idle=None):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
+    logging.getLogger("kafka").setLevel(logging.ERROR)    # hide kafka-python's chatter
+    publisher = KafkaEventPublisher(settings.kafka_bootstrap_servers)
+    consumer = KafkaConsumer(
+        ORDER_TOPIC,
+        bootstrap_servers=settings.kafka_bootstrap_servers,
+        api_version=(3, 9),                 # same reason as in event_publisher.py
+        group_id=group_id,
+        key_deserializer=DefaultSerializer(),
+        value_deserializer=JsonSerializer(),
+        auto_offset_reset="earliest",       # a brand new group starts from the oldest event
+        enable_auto_commit=False,           # commit ONLY after the events are handled
+    )
+    logger.info("%s is listening to %s (Ctrl+C to stop)", group_id, ORDER_TOPIC)
+    try:
+        while True:
+            # Wait up to 1 second for new events: {partition: [records]}
+            batches = consumer.poll(timeout_ms=1000)
+            for records in batches.values():
+                for record in records:
+                    logger.info("%s read %s for %s", group_id, record.value.get("event"),
+                                record.key)
+                    handle_with_retry(record.value, handle, publisher, group_id)
+            if batches:
+                consumer.commit()           # Kafka now knows this group has done these
+            if on_idle is not None:
+                on_idle()
+    except KeyboardInterrupt:
+        logger.info("%s stopping", group_id)
+    finally:
+        consumer.close()                    # leave the group cleanly (no 60 s wait on restart)

@@ -47,3 +47,5 @@ typing_extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
 uvicorn==0.55.0
+kafka-python==3.0.13
+pymongo==4.20.3

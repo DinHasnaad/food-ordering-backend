@@ -55,6 +55,17 @@ class OrderItemOut(BaseModel):
     prep_minutes: int
 
 
+# NEW (#54): the "How we worked it out" box under the countdown, in REAL minutes
+# (demo speed only makes the clock run faster; the recipe stays the same)
+class DeliveryWorking(BaseModel):
+    longest_prep_dish: str          # e.g. "Chicken Shawarma Wrap"
+    longest_prep_minutes: int       # e.g. 7
+    pickup_minutes: int             # 5
+    ride_miles: float | None        # e.g. 0.8; None = postcode couldn't be looked up
+    ride_minutes: int               # 4 min per mile, at least 5 (10 if miles unknown)
+    total_minutes: int              # prep + pickup + ride
+
+
 # A placed order
 class OrderOut(BaseModel):
     id: int
@@ -76,6 +87,7 @@ class OrderOut(BaseModel):
     ready_at: datetime | None = None               # when the kitchen should be done
     pickup_at: datetime | None = None              # when the rider should collect it
     server_time: datetime | None = None            # the backend's clock right now
+    working: DeliveryWorking | None = None         # NEW (#54): empty until paid
 
 
 # NEW (#33): one line on the My orders page (the details come from GET /api/orders/{id})
@@ -95,3 +107,9 @@ class OrderSummary(BaseModel):
 # It is only sent once, to the customer who placed the order.
 class PlacedOrderOut(OrderOut):
     client_secret: str
+
+
+# NEW (#35): one notification for an order, from MongoDB (the bell message on the order page)
+class OrderNotificationOut(BaseModel):
+    message: str
+    created_at: datetime

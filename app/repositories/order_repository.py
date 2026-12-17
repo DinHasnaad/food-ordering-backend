@@ -2,9 +2,10 @@
 # The ONLY place that reads or writes the "orders", "order_items" and "payments" tables.
 # It follows the BaseRepository contract (the 5 methods) and adds
 # create_with_items (order + lines + payment in ONE transaction) and
-# mark_paid (order paid + payment succeeded in ONE transaction).
+# mark_paid (order paid + payment succeeded in ONE transaction),
+# and (#32) set_status + list_due_to_move for the status mover.
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.order import Order
@@ -85,3 +86,28 @@ class OrderRepository(BaseRepository):
     def mark_payment_failed(self, payment):
         payment.status = "failed"
         self.db.commit()
+
+
+    # NEW (#32): change an order's status, e.g. "paid" -> "preparing", and save it
+    def set_status(self, order: Order, status: str):
+        try:
+            order.status = status
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.db.refresh(order)
+        return order
+
+    # NEW (#32): orders whose next step is due:
+    #   preparing        AND pickup_at has passed             -> rider picks it up
+    #   out_for_delivery AND estimated_delivery_at has passed -> at the door
+    # SELECT * FROM orders WHERE (status='preparing' AND pickup_at <= now)
+    #                         OR (status='out_for_delivery' AND estimated_delivery_at <= now)
+    def list_due_to_move(self, now):
+        query = (select(Order)
+                 .where(or_(and_(Order.status == "preparing", Order.pickup_at <= now),
+                            and_(Order.status == "out_for_delivery",
+                                 Order.estimated_delivery_at <= now)))
+                 .options(selectinload(Order.restaurant)))
+        return list(self.db.scalars(query).all())

@@ -1,6 +1,8 @@
 # main.py
 # Starting point of the backend. Creates the FastAPI app and plugs in the routers.
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.routers import users
@@ -9,7 +11,20 @@ from app.routers import profile
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 
-app = FastAPI(title="SnackTrack API")
+from app.live_updates import live_updates
+
+
+# NEW (#32) LIFESPAN: code that runs once when the API starts (before "yield")
+# and once when it stops (after "yield").
+# On start: begin watching Kafka for order changes, for the live order pages.
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    live_updates.start(settings.kafka_bootstrap_servers)
+    yield
+    live_updates.stop()
+
+
+app = FastAPI(title="SnackTrack API", lifespan=lifespan)
 
 # CORS: which websites may call this API from a browser (#12).
 # The list comes from FRONTEND_ORIGINS in .env (see config.py), not hard-coded:
@@ -37,3 +52,5 @@ from app.routers import cart
 app.include_router(cart.router)         # /api/cart (the logged-in customer's cart) (#15)
 from app.routers import orders
 app.include_router(orders.router)       # /api/checkout and /api/orders (#41)
+from app.routers import live
+app.include_router(live.router)         # NEW: /api/live/orders, order changes pushed live (#32)

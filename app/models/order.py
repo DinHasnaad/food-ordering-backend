@@ -4,7 +4,7 @@
 # names, sizes and prices are copied in, so the order keeps the price it was
 # charged even if the restaurant changes its menu later.
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, Numeric, String, func
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -39,9 +39,12 @@ class Order(Base):
     estimated_delivery_at = Column(DateTime(timezone=True), nullable=True)
     # NEW (#54, #32): when the food should be ready and when the rider collects it.
     # Saved at payment (with that moment's demo speed), so the steps never change afterwards.
-    # Tomorrow's Kafka status mover uses them to move the order on.
+    # The Kafka status mover (consumers/status_mover.py) uses them to move the order on.
     ready_at = Column(DateTime(timezone=True), nullable=True)
     pickup_at = Column(DateTime(timezone=True), nullable=True)
+    # NEW (#54): miles from the restaurant to the delivery postcode, saved at payment for
+    # the "How we worked it out" box. Empty if the postcode couldn't be looked up.
+    delivery_miles = Column(Float, nullable=True)
 
     # order.restaurant = the restaurant row (many orders -> one restaurant) (NEW, #33)
     restaurant = relationship("Restaurant")
