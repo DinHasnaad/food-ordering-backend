@@ -384,3 +384,23 @@ def test_working_uses_saved_miles():
     order = place_and_pay(service, cart)
     assert order.working.ride_miles == 0.5
     assert order.working.ride_minutes == 5             # 0.5 x 4 = 2, but at least 5
+
+
+# Rule 18 (#54): the promise shown to the customer = real arrival + 2 minute buffer.
+# The rider still arrives at estimated_delivery_at, so the order lands 2 minutes early.
+def test_promise_adds_two_minute_buffer():
+    service, cart = make_service()
+    order = place_and_pay(service, cart)
+    assert order.estimated_delivery_at == MONDAY_NOON + timedelta(minutes=22)   # real arrival
+    assert order.promised_at == MONDAY_NOON + timedelta(minutes=24)             # + 2 buffer
+    assert order.working.buffer_minutes == 2
+    assert order.working.promise_minutes == 24
+
+
+# Rule 18: the buffer is sped up by the demo speed too (2 minutes / 10 = 12 seconds)
+def test_buffer_follows_demo_speed():
+    service, cart = make_service()
+    service.settings_repo.row.demo_speed = 10
+    order = place_and_pay(service, cart)
+    assert order.promised_at == MONDAY_NOON + timedelta(minutes=2.4)
+    assert service.list_orders(1)[0].promised_at == order.promised_at        # My orders too

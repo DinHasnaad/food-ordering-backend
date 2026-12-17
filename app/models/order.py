@@ -45,6 +45,10 @@ class Order(Base):
     # NEW (#54): miles from the restaurant to the delivery postcode, saved at payment for
     # the "How we worked it out" box. Empty if the postcode couldn't be looked up.
     delivery_miles = Column(Float, nullable=True)
+    # NEW (#54): the time PROMISED to the customer = estimated_delivery_at + a 2 minute buffer.
+    # The countdown counts down to this; the rider (status mover) still arrives at
+    # estimated_delivery_at, so the order lands about 2 minutes early.
+    promised_at = Column(DateTime(timezone=True), nullable=True)
 
     # order.restaurant = the restaurant row (many orders -> one restaurant) (NEW, #33)
     restaurant = relationship("Restaurant")

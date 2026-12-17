@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.order import Order, OrderItem, order_number
 from app.models.payment import Payment
-from app.delivery_time import PICKUP_MINUTES, delivery_minutes, travel_minutes
+from app.delivery_time import BUFFER_MINUTES, PICKUP_MINUTES, delivery_minutes, travel_minutes
 from app.distance import miles_between
 from app.opening_hours import open_status, uk_now
 from app.schemas.order import (CheckoutQuote, DeliveryDetails, DeliveryWorking, OrderItemOut,
@@ -208,6 +208,9 @@ class CheckoutService:
             longest_prep = max(item.prep_minutes for item in order.items)
             order.ready_at = order.paid_at + timedelta(minutes=longest_prep / speed)
             order.pickup_at = order.ready_at + timedelta(minutes=PICKUP_MINUTES / speed)
+            # Rule 18 (#54): the PROMISE = real arrival + 2 minute buffer, so we arrive early
+            order.promised_at = (order.estimated_delivery_at
+                                 + timedelta(minutes=BUFFER_MINUTES / speed))
             order = self.order_repo.mark_paid(order, payment)
             # Rule 17 (#77): tell everyone else "this order is paid", AFTER the commit
             # (so a consumer never sees an order that isn't saved yet).
@@ -282,6 +285,8 @@ class CheckoutService:
             ride_miles=round(order.delivery_miles, 1) if order.delivery_miles is not None else None,
             ride_minutes=ride,
             total_minutes=slowest.prep_minutes + PICKUP_MINUTES + ride,
+            buffer_minutes=BUFFER_MINUTES,
+            promise_minutes=slowest.prep_minutes + PICKUP_MINUTES + ride + BUFFER_MINUTES,
         )
 
     # GET /api/orders (#33): my orders, newest first (Rule 14)
@@ -296,6 +301,9 @@ class CheckoutService:
                     status=order.status,
                     payment_status=order.payments[-1].status if order.payments else None,
                     estimated_delivery_at=order.estimated_delivery_at,
+                    # NEW (#54): orders paid before the buffer existed have no promise:
+                    # use the estimate instead ("or")
+                    promised_at=order.promised_at or order.estimated_delivery_at,
                 )
                 for order in orders]
 
@@ -339,6 +347,7 @@ class CheckoutService:
             ready_at=order.ready_at,
             pickup_at=order.pickup_at,
             estimated_delivery_at=order.estimated_delivery_at,
+            promised_at=order.promised_at or order.estimated_delivery_at,    # NEW (#54)
             working=self.delivery_working(order),
             server_time=self.utc_now(),
         )
