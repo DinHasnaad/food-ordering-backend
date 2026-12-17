@@ -64,6 +64,8 @@ class DeliveryWorking(BaseModel):
     ride_miles: float | None        # e.g. 0.8; None = postcode couldn't be looked up
     ride_minutes: int               # 4 min per mile, at least 5 (10 if miles unknown)
     total_minutes: int              # prep + pickup + ride
+    buffer_minutes: int             # NEW: 2, so we arrive a little early
+    promise_minutes: int            # NEW: total + buffer = the time we promise
 
 
 # A placed order
@@ -84,6 +86,7 @@ class OrderOut(BaseModel):
     payment_status: str | None = None              # "pending", "succeeded" or "failed"
     paid_at: datetime | None = None                # empty until paid
     estimated_delivery_at: datetime | None = None  # when the food should arrive
+    promised_at: datetime | None = None            # NEW: the time shown to the customer (+ buffer)
     ready_at: datetime | None = None               # when the kitchen should be done
     pickup_at: datetime | None = None              # when the rider should collect it
     server_time: datetime | None = None            # the backend's clock right now
@@ -100,6 +103,7 @@ class OrderSummary(BaseModel):
     status: str                                    # "pending", "paid", "preparing", ...
     payment_status: str | None                     # "failed" -> show "Payment failed"
     estimated_delivery_at: datetime | None
+    promised_at: datetime | None = None   # NEW (#54): the time shown to the customer
 
 
 # NEW (#41 part 2): what POST /api/orders sends back: the order PLUS the Stripe
