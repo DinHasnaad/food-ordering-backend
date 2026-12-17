@@ -45,6 +45,15 @@ class CheckoutQuote(BaseModel):
     phone: str | None
 
 
+# NEW (frontend #7): GET /api/checkout/estimate?postcode=... -> "Arrives in about 24 min",
+# shown next to the Pay button BEFORE paying. Real minutes, worked out the same way as the
+# countdown after paying (Rule 13 + Rule 18), so the promise and the countdown match.
+class DeliveryEstimate(BaseModel):
+    minutes: int                # longest prep + pickup + ride + buffer, e.g. 24
+    miles: float | None         # distance to the postcode, None if it couldn't be looked up
+    delivers: bool              # False = the postcode is outside the restaurant's area (Rule 16)
+
+
 # One line of a placed order
 class OrderItemOut(BaseModel):
     name: str

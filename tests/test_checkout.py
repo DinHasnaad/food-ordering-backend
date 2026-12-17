@@ -404,3 +404,39 @@ def test_buffer_follows_demo_speed():
     order = place_and_pay(service, cart)
     assert order.promised_at == MONDAY_NOON + timedelta(minutes=2.4)
     assert service.list_orders(1)[0].promised_at == order.promised_at        # My orders too
+
+
+# Rule 19 (frontend #7): before paying, the estimate uses the same recipe as the countdown.
+# No postcode lookup -> prep 7 + pickup 5 + standard travel 10 + buffer 2 = 24 minutes
+def test_estimate_before_paying_matches_the_promise():
+    service, cart = make_service()
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    estimate = service.estimate(1, "NW1 8AH")
+    assert estimate.minutes == 24
+    assert estimate.miles is None
+    assert estimate.delivers is True
+    order = place_and_pay(service, cart)          # after paying, the promise is the same 24 minutes
+    assert order.working.promise_minutes == estimate.minutes
+
+
+# Rule 19: about 0.6 miles away -> 7 + 5 + 5 (minimum ride) + 2 = 19 minutes
+def test_estimate_uses_distance_to_typed_postcode():
+    service, cart = make_service(postcode_client=FakePostcodeClient(lat=51.5470, lng=-0.1426))
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    estimate = service.estimate(1, "NW1 8AH")
+    assert estimate.minutes == 19
+    assert estimate.miles == 0.6
+
+
+# Rule 19 + Rule 16: a postcode outside the restaurant's area says delivers = False
+def test_estimate_warns_outside_delivery_area():
+    service, cart = make_service(postcode_client=FakePostcodeClient(lat=51.5617, lng=0.0822))
+    cart.add_item(1, CartAdd(menu_item_id=1))
+    assert service.estimate(1, "IG1 4SF").delivers is False
+
+
+# Rule 19 + Rule 1: no estimate for an empty cart
+def test_no_estimate_for_empty_cart():
+    service, _ = make_service()
+    with pytest.raises(CheckoutError, match="empty"):
+        service.estimate(1, "NW1 8AH")
