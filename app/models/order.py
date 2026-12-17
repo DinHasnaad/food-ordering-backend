@@ -79,3 +79,8 @@ class OrderItem(Base):
 # Order numbers shown to customers look like "ST-10482": 10000 + the order's id
 def order_number(order_id: int) -> str:
     return f"ST-{10000 + order_id}"
+
+
+# NEW (#35): the other way round, "ST-10012" -> 12 (the bell links to /orders/12)
+def order_id_from_number(number: str) -> int:
+    return int(number.removeprefix("ST-")) - 10000

@@ -31,6 +31,17 @@ class NotificationRepository:
                     .sort("created_at", DESCENDING).limit(limit))
 
 
+    # NEW (#35): the red number on the bell
+    # count_documents = SELECT COUNT(*) ... WHERE user_id = ? AND read = false
+    def count_unread(self, user_id: int) -> int:
+        return self.collection.count_documents({"user_id": user_id, "read": False})
+
+    # NEW (#35): opening the bell marks them all as read
+    # update_many + $set = UPDATE notifications SET read = true WHERE user_id = ? AND read = false
+    def mark_all_read(self, user_id: int):
+        self.collection.update_many({"user_id": user_id, "read": False},
+                                    {"$set": {"read": True}})
+
     # NEW (#35): one order's notifications, newest first (the bell message on the order page)
     # find({...}) = SELECT ... WHERE user_id = ? AND order_number = ?
     def list_for_order(self, user_id: int, order_number: str, limit: int = 5) -> list[dict]:
