@@ -27,7 +27,8 @@ class OrderRepository(BaseRepository):
     # (selectinload = 1 extra query for all payments and 1 for all restaurants, no N+1)
     def list_for_user(self, user_id: int):
         query = (select(Order).where(Order.user_id == user_id)
-                 .options(selectinload(Order.payments), selectinload(Order.restaurant))
+                 .options(selectinload(Order.payments), selectinload(Order.restaurant),
+                          selectinload(Order.rating))      # NEW (#38): my stars on My orders
                  .order_by(Order.id.desc()))
         return self.db.scalars(query).all()
 

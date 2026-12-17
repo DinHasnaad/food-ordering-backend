@@ -57,6 +57,9 @@ class Order(Base):
     items = relationship("OrderItem", order_by="OrderItem.id")
     # order.payments = the Stripe payments for this order (one-to-many) (NEW, #41 part 2)
     payments = relationship("Payment", order_by="Payment.id")
+    # NEW (#38): this order's rating (None until the customer rates it).
+    # uselist=False: one rating per order, so order.rating is ONE row, not a list.
+    rating = relationship("Rating", uselist=False)
 
 
 class OrderItem(Base):

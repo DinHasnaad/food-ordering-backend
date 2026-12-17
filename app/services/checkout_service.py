@@ -317,6 +317,8 @@ class CheckoutService:
                     # NEW (#54): orders paid before the buffer existed have no promise:
                     # use the estimate instead ("or")
                     promised_at=order.promised_at or order.estimated_delivery_at,
+                    # NEW (#38): my stars if I rated it, None if not rated yet
+                    my_stars=order.rating.stars if order.rating is not None else None,
                 )
                 for order in orders]
 

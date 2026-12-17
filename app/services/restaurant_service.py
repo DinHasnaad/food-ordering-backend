@@ -33,8 +33,18 @@ class UnknownFilterError(Exception):
 
 class RestaurantService:
     # The repository is passed in, so a test can pass a fake one instead
-    def __init__(self, restaurant_repo):
+    # NEW (#38): rating_repo gives the average stars; None = no ratings known (most tests)
+    def __init__(self, restaurant_repo, rating_repo=None):
         self.restaurant_repo = restaurant_repo
+        self.rating_repo = rating_repo
+
+    # NEW Rule 13 (#38): every restaurant's (average, count) in one query, e.g. {1: (4.3, 27)}.
+    # A restaurant missing from it has no ratings yet -> the page shows "New".
+    def rating_summary(self) -> dict[int, tuple[float, int]]:
+        if self.rating_repo is None:
+            return {}
+        return {rid: (round(avg, 1), count)
+                for rid, (avg, count) in self.rating_repo.summary_by_restaurant().items()}
 
     # Build the menu page data for one restaurant
     # "now" can be given by a test; normally it is None and we use the UK time right now
@@ -98,6 +108,8 @@ class RestaurantService:
         # can show them greyed out as "Sold out" instead of hiding them.
         # Rule 4: is it open right now? (UK time, see app/opening_hours.py)
         is_open, open_label = open_status(restaurant.opening_hours, now or uk_now())
+        # NEW Rule 13 (#38): average stars and count, (None, 0) = "New"
+        average, count = self.rating_summary().get(restaurant.id, (None, 0))
 
         return RestaurantMenu(
             id=restaurant.id,
@@ -110,6 +122,8 @@ class RestaurantService:
             is_open=is_open,
             open_label=open_label,
             sections=sections,
+            rating_average=average,     # NEW (#38)
+            rating_count=count,         # NEW (#38)
         )
 
     # All restaurants as Home page cards, each with its open/closed badge.
@@ -124,6 +138,7 @@ class RestaurantService:
         cards = []
         # NEW (#72): each restaurant's longest dish prep time, fetched ONCE for all of them
         longest_prep = self.restaurant_repo.longest_prep_by_restaurant() if know_location else {}
+        ratings = self.rating_summary()     # NEW Rule 13 (#38): all averages in ONE query
         for restaurant in self.restaurant_repo.list():
             distance = None
             minutes = None
@@ -137,6 +152,7 @@ class RestaurantService:
                 # (the same sum as the order countdown). A restaurant with no dishes counts as 0 prep.
                 minutes = delivery_minutes([longest_prep.get(restaurant.id, 0)], distance)
             is_open, open_label = open_status(restaurant.opening_hours, now)
+            average, count = ratings.get(restaurant.id, (None, 0))   # NEW (#38)
             cards.append(
                 RestaurantCard(
                     id=restaurant.id,
@@ -151,6 +167,8 @@ class RestaurantService:
                     distance_miles=round(distance, 1) if distance is not None else None,
                     estimated_minutes=minutes,
                     is_quick=(minutes <= QUICK_MINUTES) if minutes is not None else None,
+                    rating_average=average,     # NEW (#38)
+                    rating_count=count,         # NEW (#38)
                 )
             )
         # Rule 7: nearest first (only when we know the location)
