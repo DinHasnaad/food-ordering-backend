@@ -18,7 +18,7 @@ from app.models.payment import Payment
 from app.delivery_time import BUFFER_MINUTES, PICKUP_MINUTES, delivery_minutes, travel_minutes
 from app.distance import miles_between
 from app.opening_hours import open_status, uk_now
-from app.schemas.order import (CheckoutQuote, DeliveryDetails, DeliveryWorking, OrderItemOut,
+from app.schemas.order import (CheckoutQuote, DeliveryDetails, DeliveryEstimate, DeliveryWorking, OrderItemOut,
                                OrderOut, OrderSummary, PlacedOrderOut, PriceBreakup)
 from app.services.cart_service import CartService
 
@@ -117,6 +117,19 @@ class CheckoutService:
         return CheckoutQuote(cart=cart, breakup=breakup,
                              address_line=user.address_line, city=user.city,
                              postcode=user.postcode, phone=user.phone)
+
+    # Rule 19 (frontend #7): "Arrives in about N min" BEFORE paying, for the postcode typed at
+    # checkout. Same recipe as the countdown: longest prep + pickup + ride + buffer (Rules 13, 18),
+    # in REAL minutes (demo speed only makes the clock run faster after paying).
+    # Also says whether the restaurant delivers there (Rule 16), so the page can warn early.
+    def estimate(self, user_id: int, postcode: str) -> DeliveryEstimate:
+        lines, restaurant = self.check_cart(user_id)
+        miles = self.miles_to(restaurant, postcode)          # None -> standard travel time
+        minutes = delivery_minutes([line.menu_item.prep_minutes for line in lines], miles)
+        delivers = miles is None or miles <= restaurant.delivery_radius_miles
+        return DeliveryEstimate(minutes=minutes + BUFFER_MINUTES,
+                                miles=round(miles, 1) if miles is not None else None,
+                                delivers=delivers)
 
     # POST /api/orders: turn the cart into an order and get it ready for payment
     def place_order(self, user_id: int, details: DeliveryDetails) -> PlacedOrderOut:

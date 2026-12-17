@@ -17,7 +17,8 @@ from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
 from app.routers.location import postcode_breaker
 from app.postcode_client import PostcodeClient
-from app.schemas.order import (CheckoutQuote, DeliveryDetails, OrderNotificationOut, OrderOut,
+from app.schemas.order import (CheckoutQuote, DeliveryDetails, DeliveryEstimate,
+                               OrderNotificationOut, OrderOut,
                                OrderSummary, PlacedOrderOut)
 from app.mongo import get_mongo_database
 from app.repositories.notification_repository import (NotificationRepository,
@@ -60,6 +61,18 @@ def view_checkout(user: dict = Depends(get_current_user),
                   service: CheckoutService = Depends(get_checkout_service)):
     try:
         return service.get_quote(user["id"])
+    except CheckoutError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+# NEW (frontend #7): GET /api/checkout/estimate?postcode=NW1 8AH -> "Arrives in about 24 min"
+# before paying, and whether the restaurant delivers to that postcode
+@router.get("/checkout/estimate", response_model=DeliveryEstimate)
+def checkout_estimate(postcode: str,
+                      user: dict = Depends(get_current_user),
+                      service: CheckoutService = Depends(get_checkout_service)):
+    try:
+        return service.estimate(user["id"], postcode)
     except CheckoutError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
