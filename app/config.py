@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     # and the name of SnackTrack's database inside it
     mongo_url: str = "mongodb://localhost:27017"
     mongo_db_name: str = "snacktrack"
+    # Ordnance Survey OS Places (#71): finds exact addresses (Royal Mail and OS data).
+    # The key comes from the OS Data Hub; only the backend knows it, never put it on GitHub.
+    # Empty = address search switched off (the app falls back to the postcode area,
+    # and the tests never need a key).
+    os_places_api_key: str = ""
     model_config = SettingsConfigDict(env_file=".env")
 
 
