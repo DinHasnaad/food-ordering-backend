@@ -17,6 +17,7 @@ class Order(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     restaurant_id = Column(Integer, ForeignKey("restaurants.id"), nullable=False)
     # "pending" -> "paid" -> "preparing" -> "out_for_delivery" -> "delivered"
+    # or "cancelled" (NEW, #34: the customer cancelled and got a full refund)
     status = Column(String(20), nullable=False, server_default="pending")
 
     # The price breakup, saved so the order keeps what it was charged (Numeric = exact money)
@@ -49,6 +50,8 @@ class Order(Base):
     # The countdown counts down to this; the rider (status mover) still arrives at
     # estimated_delivery_at, so the order lands about 2 minutes early.
     promised_at = Column(DateTime(timezone=True), nullable=True)
+    # NEW (#34): when the customer cancelled the order. Empty = not cancelled.
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
 
     # order.restaurant = the restaurant row (many orders -> one restaurant) (NEW, #33)
     restaurant = relationship("Restaurant")

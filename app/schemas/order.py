@@ -100,6 +100,10 @@ class OrderOut(BaseModel):
     pickup_at: datetime | None = None              # when the rider should collect it
     server_time: datetime | None = None            # the backend's clock right now
     working: DeliveryWorking | None = None         # NEW (#54): empty until paid
+    # NEW (#34): cancel and refund
+    can_cancel: bool = False                       # True = show the Cancel order button
+    cancel_until: datetime | None = None           # the 2-minute window ends at this time
+    cancelled_at: datetime | None = None           # empty = not cancelled
 
 
 # NEW (#33): one line on the My orders page (the details come from GET /api/orders/{id})
@@ -115,6 +119,15 @@ class OrderSummary(BaseModel):
     promised_at: datetime | None = None   # NEW (#54): the time shown to the customer
     my_stars: int | None = None           # NEW (#38): my rating, None = not rated yet
 
+
+# NEW (#34): what POST /api/orders/{id}/cancel sends back
+class CancelOut(BaseModel):
+    order_id: int
+    order_number: str
+    status: str                    # "cancelled"
+    payment_status: str            # "refunded"
+    refunded_amount: float         # the full order total, e.g. 13.02
+    cancelled_at: datetime
 
 # NEW (#41 part 2): what POST /api/orders sends back: the order PLUS the Stripe
 # client secret, which lets Stripe's card box in the browser pay THIS order.

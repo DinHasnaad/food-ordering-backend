@@ -2,7 +2,8 @@
 # The business rules for what the notification consumer writes to MongoDB.
 #
 # Rule 1: only order events with a customer are handled (order_paid, order_preparing,
-#         order_out_for_delivery, order_delivered); anything else is ignored
+#         order_out_for_delivery, order_delivered, and (#34) order_cancelled);
+#         anything else is ignored
 # Rule 2: each status goes into the order's timeline ONCE, so reading the same event
 #         twice (Kafka can deliver an event again after a restart) adds nothing
 # Rule 3: each NEW step also creates one notification for the bell, with a friendly message
@@ -28,6 +29,8 @@ MESSAGES = {
     "preparing": "{restaurant} has started your order.",
     "out_for_delivery": "Your food has left {restaurant} and is on its way 🛵",
     "delivered": "Order {number} has been delivered. Enjoy! ⚡",
+    # NEW (#34)
+    "cancelled": "Order {number} was cancelled. Your money is on its way back to your card.",
 }
 
 
@@ -39,7 +42,7 @@ class NotificationService:
     def handle_event(self, event: dict) -> bool:
         # order_paid has no "status" field, so it counts as the "paid" step
         status = "paid" if event.get("event") == "order_paid" else event.get("status")
-        # Rule 1: only the 4 order steps, and only with a customer to tell
+        # Rule 1: only the order steps listed in MESSAGES, and only with a customer to tell
         if status not in MESSAGES or "user_id" not in event:
             return False
         number = event["order_number"]

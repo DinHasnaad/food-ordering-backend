@@ -21,6 +21,7 @@ from app.opening_hours import open_status, uk_now
 from app.schemas.order import (CheckoutQuote, DeliveryDetails, DeliveryEstimate, DeliveryWorking, OrderItemOut,
                                OrderOut, OrderSummary, PlacedOrderOut, PriceBreakup)
 from app.services.cart_service import CartService
+from app.services.cancel_service import can_cancel, cancel_until   # NEW (#34)
 
 PENNY = Decimal("0.01")
 
@@ -365,4 +366,9 @@ class CheckoutService:
             promised_at=order.promised_at or order.estimated_delivery_at,    # NEW (#54)
             working=self.delivery_working(order),
             server_time=self.utc_now(),
+            # NEW (#34): the same Rule 2 the cancel itself uses, so the button and the
+            # backend always agree
+            can_cancel=can_cancel(order, self.utc_now()),
+            cancel_until=cancel_until(order),
+            cancelled_at=order.cancelled_at,
         )

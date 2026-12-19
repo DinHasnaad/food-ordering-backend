@@ -48,3 +48,21 @@ class StripePaymentClient:
             print(f"Stripe error: {error}")
             raise PaymentServiceError("Payment service is not available. Please try again later.")
         return intent.status, intent.amount
+
+    # NEW (#34): gives the customer's money back, in full, for one payment.
+    # idempotency_key = a name for THIS refund request (e.g. "refund-order-19").
+    # If the same key is sent again (a double click, or a retry after a network error),
+    # Stripe sends back the FIRST refund instead of making a second one,
+    # so a customer can never be refunded twice.
+    # Returns (refund id, status). status "succeeded" = done; "pending" = on its way
+    # (both mean Stripe has accepted the refund).
+    def refund_payment(self, payment_id: str, idempotency_key: str) -> tuple[str, str]:
+        try:
+            refund = self.stripe.v1.refunds.create(
+                params={"payment_intent": payment_id},     # no "amount" = refund the FULL amount
+                options={"idempotency_key": idempotency_key},
+            )
+        except stripe.StripeError as error:
+            print(f"Stripe error: {error}")
+            raise PaymentServiceError("Refund service is not available. Please try again later.")
+        return refund.id, refund.status
