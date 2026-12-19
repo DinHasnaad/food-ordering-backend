@@ -3,7 +3,8 @@
 # It follows the BaseRepository contract (the 5 methods) and adds
 # create_with_items (order + lines + payment in ONE transaction) and
 # mark_paid (order paid + payment succeeded in ONE transaction),
-# and (#32) set_status + list_due_to_move for the status mover.
+# and (#32) set_status + list_due_to_move for the status mover,
+# and (#34) mark_cancelled (order cancelled + payment refunded in ONE transaction).
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -88,6 +89,21 @@ class OrderRepository(BaseRepository):
         payment.status = "failed"
         self.db.commit()
 
+
+    # NEW (#34): the order becomes "cancelled" and its payment "refunded", in ONE commit,
+    # so there is never a cancelled order whose payment still says "succeeded"
+    def mark_cancelled(self, order: Order, payment, refund_ref: str, cancelled_at):
+        try:
+            order.status = "cancelled"
+            order.cancelled_at = cancelled_at
+            payment.status = "refunded"
+            payment.refund_ref = refund_ref
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.db.refresh(order)
+        return order
 
     # NEW (#32): change an order's status, e.g. "paid" -> "preparing", and save it
     def set_status(self, order: Order, status: str):

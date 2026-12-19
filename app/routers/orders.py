@@ -17,13 +17,15 @@ from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
 from app.routers.location import postcode_breaker
 from app.postcode_client import PostcodeClient
-from app.schemas.order import (CheckoutQuote, DeliveryDetails, DeliveryEstimate,
+from app.schemas.order import (CancelOut, CheckoutQuote, DeliveryDetails, DeliveryEstimate,
                                OrderNotificationOut, OrderOut,
                                OrderSummary, PlacedOrderOut)
 from app.mongo import get_mongo_database
 from app.repositories.notification_repository import (NotificationRepository,
                                                       OrderTimelineRepository)
 from app.services.notification_service import NotificationService
+from app.services.cancel_service import CancelService, CannotCancelError   # NEW (#34)
+from app.services.cancel_service import OrderNotFoundError as CancelOrderNotFoundError
 from app.services.checkout_service import (CheckoutError, CheckoutService, OrderNotFoundError,
                                            PaymentFailedError)
 
@@ -139,3 +141,27 @@ def order_notifications(order_id: int, user: dict = Depends(get_current_user),
     except OrderNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
     return notifications.latest_for_order(user["id"], order.order_number)
+
+
+# NEW (#34): builds a CancelService with the real order repository, the real Stripe client
+# and the shared Kafka publisher
+def get_cancel_service(db: Session = Depends(get_db)) -> CancelService:
+    return CancelService(OrderRepository(db), StripePaymentClient(settings.stripe_secret_key),
+                         event_publisher=event_publisher)
+
+
+# NEW (#34): POST /api/orders/{order_id}/cancel -> cancel my order and refund it in full.
+# 200 = cancelled and refunded, 400 = too late (or already cancelled), 404 = not my order,
+# 503 = Stripe could not be reached (nothing was changed, try again).
+@router.post("/orders/{order_id}/cancel", response_model=CancelOut)
+def cancel_order(order_id: int,
+                 user: dict = Depends(get_current_user),
+                 service: CancelService = Depends(get_cancel_service)):
+    try:
+        return service.cancel_order(user["id"], order_id)
+    except CancelOrderNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except CannotCancelError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except PaymentServiceError as error:
+        raise HTTPException(status_code=503, detail=str(error))

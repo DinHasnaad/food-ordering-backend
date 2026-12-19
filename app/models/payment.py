@@ -20,5 +20,9 @@ class Payment(Base):
     provider_ref = Column(String(100), nullable=False, unique=True)
     amount = Column(Numeric(8, 2), nullable=False)              # in pounds, e.g. 13.02
     # "pending" (waiting for the card) -> "succeeded" or "failed"
+    # -> "refunded" (NEW, #34: the money went back to the card after a cancel)
     status = Column(String(20), nullable=False, server_default="pending")
+    # NEW (#34): Stripe's id for the refund (like "re_3Q..."). Empty = not refunded.
+    # Kept so the refund can be found on the Stripe dashboard.
+    refund_ref = Column(String(100), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
