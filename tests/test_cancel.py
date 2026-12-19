@@ -22,6 +22,7 @@ def make_order(status="preparing", user_id=4):
     payment = SimpleNamespace(provider_ref="pi_test_19", status="succeeded", refund_ref=None)
     return SimpleNamespace(id=19, user_id=user_id, status=status, total=Decimal("13.02"),
                            paid_at=PAID_AT, promised_at=PROMISED_AT,
+                           pickup_at=PAID_AT + timedelta(minutes=15),
                            estimated_delivery_at=PROMISED_AT - timedelta(minutes=2),
                            cancelled_at=None, payments=[payment],
                            restaurant=SimpleNamespace(name="Alya's Grill"))
@@ -140,6 +141,15 @@ def test_stripe_down_changes_nothing():
     assert order.status == "preparing"
     assert order.payments[0].status == "succeeded"
     assert service.event_publisher.events == []
+
+
+# Rule 2a: demo speed 10x -> the rider collects after 1 minute, so the window ends THEN,
+# not at 2 minutes (food that has left the restaurant can't be cancelled)
+def test_window_ends_early_when_rider_collects_first():
+    order = make_order("preparing")
+    order.pickup_at = PAID_AT + timedelta(minutes=1)
+    assert can_cancel(order, PAID_AT + timedelta(seconds=50)) is True
+    assert can_cancel(order, PAID_AT + timedelta(seconds=70)) is False
 
 
 # Rule 2: the button rule on its own (GET /api/orders/{id} sends it as can_cancel)

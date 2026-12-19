@@ -3,7 +3,8 @@
 #
 # Rule 1: the order must exist and be MINE (someone else's order -> 404, we don't say which)
 # Rule 2: a cancel is allowed in TWO cases only:
-#         a) within 2 minutes of paying, while the order is Paid or Preparing
+#         a) within 2 minutes of paying, while the order is Paid or Preparing, and
+#            before the rider collects it (whichever ends first, see cancel_until)
 #            (the status mover starts Preparing straight away, so "Paid" alone lasts
 #            under a second: the 2 minutes are the customer's grace period), or
 #         b) the order is more than 15 minutes past the time we promised and still
@@ -35,11 +36,18 @@ class CannotCancelError(Exception):        # 400
     pass
 
 
-# Rule 2a: when the 2-minute window ends (None if the order isn't paid yet)
+# Rule 2a: when the 2-minute window ends (None if the order isn't paid yet).
+# It also ends when the rider collects the food (pickup_at), whichever comes FIRST.
+# In real time pickup is always later than 2 minutes, but with a demo speed (e.g. 10x)
+# the whole journey can take about 2 minutes, and food that has left the restaurant
+# must not be cancellable.
 def cancel_until(order) -> datetime | None:
     if order.paid_at is None:
         return None
-    return order.paid_at + timedelta(minutes=CANCEL_WINDOW_MINUTES)
+    window_end = order.paid_at + timedelta(minutes=CANCEL_WINDOW_MINUTES)
+    if order.pickup_at is not None:
+        return min(window_end, order.pickup_at)
+    return window_end
 
 
 # Rule 2: can this order be cancelled at this moment? Used by the cancel itself AND by
