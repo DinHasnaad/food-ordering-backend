@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     # Empty = address search switched off (the app falls back to the postcode area,
     # and the tests never need a key).
     os_places_api_key: str = ""
+    # NEW: order emails. On the laptop they go to Mailpit (a test inbox in Docker), so no real
+    # email ever leaves the laptop: SMTP on localhost:1025, inbox page on http://localhost:8025.
+    # For real emails later (Gmail, Amazon SES...), only .env changes, not the code:
+    # SMTP_HOST, SMTP_PORT=587, SMTP_USE_TLS=true, SMTP_USERNAME, SMTP_PASSWORD.
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_use_tls: bool = False          # Mailpit doesn't need TLS; real providers do
+    smtp_username: str = ""             # empty = no login (Mailpit)
+    smtp_password: str = ""
+    email_from: str = "SnackTrack <orders@snacktrack.test>"
     model_config = SettingsConfigDict(env_file=".env")
 
 

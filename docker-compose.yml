@@ -3,10 +3,12 @@
 #   kafka     - the message broker: carries "order paid" events from checkout to the consumers
 #   kafka-ui  - a web page to SEE the topics and messages: http://localhost:8085
 #   mongodb   - the NoSQL database for notifications and order timelines (#32, #35)
+#   mailpit   - NEW: a TEST email inbox. The app sends order emails to it instead of real
+#               people; read them at http://localhost:8025
 # PostgreSQL is NOT here: it keeps running on the laptop as before (orders and money stay there).
 #
 # Start:  docker compose up -d      (-d = in the background)
-# Check:  docker compose ps         (all 3 should say "running")
+# Check:  docker compose ps         (all 4 should say "running")
 # Stop:   docker compose down       (add -v to also delete the saved data)
 
 services:
@@ -55,6 +57,14 @@ services:
       - "27017:27017" # MongoDB Compass connects to mongodb://localhost:27017
     volumes:
       - mongo-data:/data/db # keeps the documents when the container restarts
+
+  # NEW: catches every email the app sends (nothing is delivered to a real inbox)
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    container_name: snacktrack-mailpit
+    ports:
+      - "1025:1025" # SMTP: the email consumer sends emails here
+      - "8025:8025" # the inbox web page: open http://localhost:8025 in a browser
 
 # Named volumes: Docker stores the data here, outside the containers
 volumes:
