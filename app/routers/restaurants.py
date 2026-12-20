@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.rating_repository import RatingRepository   # NEW (#38)
-from app.schemas.restaurant import RestaurantCard, RestaurantMenu
+from app.schemas.restaurant import RestaurantCard, RestaurantMenu, SearchResult
 from app.services.restaurant_service import RestaurantNotFoundError, RestaurantService, UnknownAllergenError
 from app.services.restaurant_service import UnknownFilterError   # NEW (#37)
 
@@ -52,3 +52,12 @@ def view_menu(restaurant_id: int, free_from: str | None = None,
 def list_restaurants(lat: float | None = None, lng: float | None = None,
                      service: RestaurantService = Depends(get_restaurant_service)):
     return service.list_restaurants(latitude=lat, longitude=lng)
+
+
+# NEW (#36): GET /api/restaurants/search?q=pizza -> restaurants matching "pizza",
+# with the dishes that matched. Add &lat=..&lng=.. to keep only those that deliver to me.
+# No login needed (guests can search too). An empty list = nothing found.
+@router.get("/search", response_model=list[SearchResult])
+def search_restaurants(q: str, lat: float | None = None, lng: float | None = None,
+                       service: RestaurantService = Depends(get_restaurant_service)):
+    return service.search(q, latitude=lat, longitude=lng)

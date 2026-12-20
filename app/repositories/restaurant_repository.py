@@ -1,6 +1,7 @@
 # restaurant_repository.py
 # The ONLY place that reads or writes the "restaurants" and "menu_items" tables.
-# It follows the BaseRepository contract (the 5 methods) and adds get_menu_items.
+# It follows the BaseRepository contract (the 5 methods) and adds get_menu_items,
+# and (#36) search for the search box.
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload   # NEW (#53, #55): selectinload
@@ -74,3 +75,26 @@ class RestaurantRepository(BaseRepository):
             .options(selectinload(MenuItem.sizes))
         )
         return self.db.scalars(query).first()
+
+    # EXTRA (#36): full-text search. Returns {restaurant id: [names of matching dishes]}.
+    # websearch_to_tsquery('english', 'pizzas') turns the typed words into stems ('pizza'),
+    # the same way the search_vector columns were made, so "pizzas" finds "Pizza".
+    # "@@" = PostgreSQL's "does this tsvector match this tsquery?"
+    # Both WHERE clauses can use the GIN indexes. Two small queries:
+    #   1. SELECT id FROM restaurants WHERE search_vector @@ query
+    #   2. SELECT restaurant_id, name FROM menu_items
+    #      WHERE is_available AND search_vector @@ query
+    def search(self, words: str) -> dict:
+        query = func.websearch_to_tsquery("english", words)
+        matches = {}       # e.g. {1: ["Chicken Shawarma Wrap"], 4: []}
+        # 1. restaurants whose name, cuisine or description match
+        for restaurant_id in self.db.scalars(
+                select(Restaurant.id).where(Restaurant.search_vector.op("@@")(query))):
+            matches.setdefault(restaurant_id, [])
+        # 2. dishes whose name or description match (available ones only)
+        dish_query = (select(MenuItem.restaurant_id, MenuItem.name)
+                      .where(MenuItem.is_available, MenuItem.search_vector.op("@@")(query))
+                      .order_by(MenuItem.name))
+        for restaurant_id, dish_name in self.db.execute(dish_query).all():
+            matches.setdefault(restaurant_id, []).append(dish_name)
+        return matches
