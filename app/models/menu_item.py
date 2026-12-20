@@ -1,7 +1,8 @@
 # menu_item.py (model)
 # The menu_items table: one row per dish or drink, linked to a restaurant.
 
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Boolean, Column, Computed, ForeignKey, Index, Integer, Numeric, String
+from sqlalchemy.dialects.postgresql import TSVECTOR   # NEW (#36): PostgreSQL's search column type
 from sqlalchemy.orm import relationship   # NEW (#53, #55): lets Python follow links to other tables
 
 from app.models.allergen import menu_item_allergens   # NEW (#55): the link table
@@ -31,6 +32,16 @@ class MenuItem(Base):
     # NEW (#55): dish.allergens = a list of Allergen rows, found THROUGH the link table
     # (secondary=...). This is how SQLAlchemy does many-to-many.
     allergens = relationship("Allergen", secondary=menu_item_allergens, order_by="Allergen.name")
+
+    # NEW (#36): the search words of this dish (name + description), made by PostgreSQL,
+    # the same way as Restaurant.search_vector, with its own GIN index
+    search_vector = Column(TSVECTOR, Computed(
+        "to_tsvector('english', coalesce(name, '') || ' ' || coalesce(description, ''))",
+        persisted=True))
+
+    __table_args__ = (
+        Index("ix_menu_items_search_vector", "search_vector", postgresql_using="gin"),
+    )
 
 
 # The only values allowed in the text columns above

@@ -11,6 +11,9 @@ from app.distance import miles_between      # NEW (#17)
 from app.delivery_time import QUICK_MINUTES, delivery_minutes   # NEW (#72)
 from app.opening_hours import open_status, uk_now
 from app.schemas.restaurant import MenuItemOut, MenuSection, RestaurantCard, RestaurantMenu
+from app.schemas.restaurant import SearchResult   # NEW (#36)
+
+MIN_SEARCH_LENGTH = 2    # NEW (#36): shorter words are ignored ("a" would match nothing useful)
 
 
 # Raised when someone asks for a restaurant id that does not exist.
@@ -180,3 +183,24 @@ class RestaurantService:
         # Rule 5: open restaurants first, then closed ones.
         # sorted keeps the order inside each group, so each group stays nearest first.
         return sorted(cards, key=lambda card: not card.is_open)
+
+    # NEW (#36): GET /api/restaurants/search?q=pizza&lat=..&lng=..
+    # Rule 14: fewer than 2 letters -> no results (and no database search at all)
+    # Rule 15: PostgreSQL full-text search over restaurant name, cuisine and description,
+    #          and dish name and description ("pizzas" also finds "Pizza")
+    # Rule 16: results follow the SAME rules as the Home page list (only restaurants that
+    #          deliver to me, quick and nearest first, open first), because we start from
+    #          list_restaurants and only KEEP the ones that matched
+    # Rule 17: each result says which dishes matched
+    def search(self, words: str, now: datetime | None = None,
+               latitude: float | None = None,
+               longitude: float | None = None) -> list[SearchResult]:
+        words = words.strip()
+        if len(words) < MIN_SEARCH_LENGTH:                      # Rule 14
+            return []
+        matches = self.restaurant_repo.search(words)            # Rule 15
+        if not matches:
+            return []
+        cards = self.list_restaurants(now, latitude, longitude) # Rule 16
+        return [SearchResult(**card.model_dump(), matching_dishes=matches[card.id])   # Rule 17
+                for card in cards if card.id in matches]

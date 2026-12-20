@@ -83,3 +83,10 @@ class RestaurantCard(BaseModel):
     # NEW (#38): average stars (e.g. 4.3) and how many ratings; None + 0 = "New"
     rating_average: float | None = None
     rating_count: int = 0
+
+
+# NEW (#36): one search result = the normal restaurant card + the dishes that matched,
+# e.g. searching "wrap" at Wrap Rapid -> ["Chicken Shawarma Wrap", "Falafel & Hummus Wrap"].
+# Empty list = the restaurant itself matched (its name, cuisine or description).
+class SearchResult(RestaurantCard):
+    matching_dishes: list[str] = []
