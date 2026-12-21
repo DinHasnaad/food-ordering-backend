@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     smtp_username: str = ""             # empty = no login (Mailpit)
     smtp_password: str = ""
     email_from: str = "SnackTrack <orders@snacktrack.test>"
+    # NEW (RAG): the vector database for the assistant's knowledge (pgvector in Docker,
+    # knowledge-db in docker-compose.yml). Port 5433, so it never clashes with the main
+    # PostgreSQL on 5432. It holds no customer data, only chunks of the policy documents.
+    knowledge_db_url: str = "postgresql+pg8000://postgres:snacktrack@localhost:5433/snacktrack_knowledge"
+    # How many numbers each embedding has. MUST match the embedding model
+    # (OpenAI text-embedding-3-small makes 1536 numbers per text).
+    embedding_dimensions: int = 1536
     model_config = SettingsConfigDict(env_file=".env")
 
 
