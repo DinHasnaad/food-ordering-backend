@@ -182,3 +182,17 @@ def test_chat_route():
         assert client.post("/api/assistant/chat", json={"question": "?"}).status_code == 400
     finally:
         app.dependency_overrides.clear()
+
+# NEW (R4): a token that is sent but expired (or fake) gets 401, so the chat panel can
+# refresh it and ask again; no token at all = guest (see test_chat_route above)
+def test_chat_route_expired_token_gets_401():
+    agent, _, tools = make_agent([AIMessage(content="Hello")])
+    app.dependency_overrides[get_agent_service] = lambda: agent
+    try:
+        client = TestClient(app)
+        response = client.post("/api/assistant/chat", json={"question": "Where is my order?"},
+                               headers={"Authorization": "Bearer not-a-real-token"})
+        assert response.status_code == 401
+        assert tools.asked == []                                   # nothing was looked up
+    finally:
+        app.dependency_overrides.clear()
