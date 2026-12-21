@@ -60,6 +60,16 @@ class Settings(BaseSettings):
     openai_chat_model: str = "gpt-6-luna"
     # The model that turns text into embeddings (1536 numbers, see embedding_dimensions)
     openai_embedding_model: str = "text-embedding-3-small"
+    # NEW (RAG step R5): LangSmith, which records every assistant question as a TRACE
+    # (each model call and tool call, its input, output, time taken and tokens) so we can
+    # see WHY the agent answered the way it did. Key from smith.langchain.com (free plan).
+    # Off by default: tracing only starts when LANGSMITH_TRACING=true AND there is a key.
+    langsmith_tracing: bool = False
+    langsmith_api_key: str = ""
+    langsmith_project: str = "snacktrack-assistant"     # the project name shown in LangSmith
+    # Empty = the default (US) LangSmith. An account made on eu.smith.langchain.com needs
+    # LANGSMITH_ENDPOINT=https://eu.api.smith.langchain.com (else LangSmith answers 403)
+    langsmith_endpoint: str = ""
     model_config = SettingsConfigDict(env_file=".env")
 
 
