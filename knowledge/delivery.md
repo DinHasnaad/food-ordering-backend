@@ -2,9 +2,10 @@
 
 ## Where SnackTrack delivers
 
-SnackTrack delivers in three London areas: Ilford (IG1 to IG6), Camden (NW1) and Stratford (E15 and E20).
-Each restaurant delivers up to about 3 miles from its kitchen. The Home page only shows restaurants that
-deliver to the postcode or address you choose, nearest and quickest first.
+SnackTrack is location based: it delivers wherever a restaurant on SnackTrack is close enough to your address.
+Each restaurant has its own delivery area, usually about 3 miles from its kitchen. Enter your postcode or address
+on the Home page to see which restaurants deliver to you, nearest and quickest first. If none are shown,
+no restaurant on SnackTrack delivers to that address yet.
 
 ## How fast is delivery
 

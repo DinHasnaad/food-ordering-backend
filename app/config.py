@@ -50,6 +50,16 @@ class Settings(BaseSettings):
     # How many numbers each embedding has. MUST match the embedding model
     # (OpenAI text-embedding-3-small makes 1536 numbers per text).
     embedding_dimensions: int = 1536
+    # NEW (RAG step R2): OpenAI, the AI provider for the assistant. The key comes from
+    # platform.openai.com (paid separately from ChatGPT); only the backend knows it, never put
+    # it on GitHub. Empty = the assistant is switched off (it answers 503) and the tests
+    # still pass, because they use a fake model.
+    openai_api_key: str = ""
+    # The model that writes the answers: a small, cheap and fast one is enough, because it
+    # only has to put the retrieved facts into words. Change it in .env, not in the code.
+    openai_chat_model: str = "gpt-6-luna"
+    # The model that turns text into embeddings (1536 numbers, see embedding_dimensions)
+    openai_embedding_model: str = "text-embedding-3-small"
     model_config = SettingsConfigDict(env_file=".env")
 
 
