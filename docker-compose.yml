@@ -3,12 +3,14 @@
 #   kafka     - the message broker: carries "order paid" events from checkout to the consumers
 #   kafka-ui  - a web page to SEE the topics and messages: http://localhost:8085
 #   mongodb   - the NoSQL database for notifications and order timelines (#32, #35)
-#   mailpit   - NEW: a TEST email inbox. The app sends order emails to it instead of real
+#   knowledge-db - NEW (RAG): PostgreSQL WITH the pgvector extension, the vector database for
+#               the "Ask SnackTrack" assistant (port 5433, separate from the main PostgreSQL)
+#   mailpit   - a TEST email inbox. The app sends order emails to it instead of real
 #               people; read them at http://localhost:8025
 # PostgreSQL is NOT here: it keeps running on the laptop as before (orders and money stay there).
 #
 # Start:  docker compose up -d      (-d = in the background)
-# Check:  docker compose ps         (all 4 should say "running")
+# Check:  docker compose ps         (all 5 should say "running")
 # Stop:   docker compose down       (add -v to also delete the saved data)
 
 services:
@@ -66,7 +68,22 @@ services:
       - "1025:1025" # SMTP: the email consumer sends emails here
       - "8025:8025" # the inbox web page: open http://localhost:8025 in a browser
 
+  # NEW (RAG): the vector database. The official PostgreSQL image with pgvector already
+  # installed, so nothing needs installing on the laptop. It only stores chunks of the policy
+  # documents in knowledge/ and their embeddings (no customer data).
+  knowledge-db:
+    image: pgvector/pgvector:0.8.1-pg17
+    container_name: snacktrack-knowledge-db
+    ports:
+      - "5433:5432" # 5433 on the laptop -> 5432 inside the container (5432 is the main PostgreSQL)
+    environment:
+      POSTGRES_PASSWORD: snacktrack # only for this local container (matches KNOWLEDGE_DB_URL)
+      POSTGRES_DB: snacktrack_knowledge # made automatically the first time it starts
+    volumes:
+      - knowledge-data:/var/lib/postgresql/data # keeps the chunks when the container restarts
+
 # Named volumes: Docker stores the data here, outside the containers
 volumes:
   kafka-data:
   mongo-data:
+  knowledge-data:
