@@ -23,9 +23,15 @@
 #         it has (it gets no tools), so the agent can never loop forever or run up the bill
 # Rule 5: a tool that fails (e.g. an unknown allergen) sends the error back to the model as
 #         text, so it can explain it or try again, instead of crashing the request
-# Rule 6: any allergy answer ends with the cross contamination warning
+# Rule 6: any allergy answer ends with the cross contamination warning (once). Since R5 the
+#         warning comes back inside the find_dishes / dish_facts results as "allergy_note"
 # Rule 7: the answer comes back with its sources and the names of the tools used
 # Rule 8: OpenAI or the knowledge database failing -> AssistantUnavailableError (503)
+# Rule 9 (NEW, R5): every run is named "Ask SnackTrack agent" in LangSmith, with tags and
+#         metadata (logged in or guest, location given or not). Never the user id or the
+#         location itself, so the traces hold no personal data.
+# Rule 10 (NEW, R5): the answer also keeps the text every tool returned (contexts), so the
+#         Ragas evaluation can check the answer against what the agent actually read
 
 import json
 from dataclasses import dataclass, field
@@ -49,12 +55,13 @@ ORDER_SOURCE = "Your order (live)"
 SYSTEM_PROMPT = f"""You are the SnackTrack assistant. SnackTrack is a London food delivery app for quick snacks.
 Use the tools to find facts. Never answer from your own memory.
 - Questions about rules and how SnackTrack works (refunds, cancelling, delivery, countdown, halal, allergies): use search_policies.
+- If a question has several parts (for example "can I cancel AND how do I get my money back"), call search_policies once for EACH part.
 - Questions about dishes, prices, what is open or what is free from an allergen: use find_dishes or dish_facts.
-- Questions about the customer's own order: use my_order.
-- If the tools do not give the answer, reply with exactly: {DONT_KNOW}
-- If they answer only part of the question, answer that part and say which part you don't know.
+- Questions about the status of the customer's own order: use my_order.
+- If the question is not about SnackTrack (for example the weather, news or travel), or the tools give nothing at all about it, reply with exactly this sentence and nothing else: {DONT_KNOW}
+- If the tools answer only part of the question, START with the part you know, as a direct answer, then say in one short sentence which part the information does not cover. Do not use the sentence "{DONT_KNOW}" for a partial answer.
 - Never invent dishes, prices, times, allergens or promises.
-- If the question is about allergies, end with: "{ALLERGY_WARNING}"
+- If the question is about allergies, end with the allergy_note from the tool result, exactly once.
 - Keep it short and friendly: 1 to 5 sentences, plain British English. Use £ for prices."""
 
 # Rule 4: added when the tool rounds are used up
@@ -75,6 +82,19 @@ class AgentAnswer:
     answer: str
     sources: list[str] = field(default_factory=list)      # Rule 7
     tools_used: list[str] = field(default_factory=list)   # Rule 7
+    contexts: list[str] = field(default_factory=list)     # NEW Rule 10: what the tools returned
+
+
+# NEW Rule 9: the name, tags and metadata LangSmith shows for one run. LangGraph passes this
+# "config" down to every model and tool call inside the run, so they are grouped under it.
+# Without LangSmith switched on, it is simply ignored.
+def trace_config(user_id, latitude) -> dict:
+    return {
+        "run_name": "Ask SnackTrack agent",
+        "tags": ["snacktrack", "agent"],
+        "metadata": {"logged_in": user_id is not None,       # True / False only (no user id)
+                     "has_location": latitude is not None},  # True / False only (no address)
+    }
 
 
 class AgentService:
@@ -123,7 +143,11 @@ class AgentService:
                                                  halal=halal, latitude=latitude,
                                                  longitude=longitude)       # Rule 3: location
             note("find_dishes", MENU_SOURCE)
-            return json.dumps(dishes) if dishes else "No dishes found."
+            if not dishes:
+                return "No dishes found."
+            # NEW (R5): the allergy warning travels WITH the facts (Rule 6), so the answer's
+            # warning is backed by what the tool returned (Ragas faithfulness)
+            return json.dumps({"dishes": dishes, "allergy_note": ALLERGY_WARNING})
 
         @tool
         def dish_facts(dish_name: str) -> str:
@@ -131,7 +155,9 @@ class AgentService:
             diet, halal label, prep minutes, and whether it is available."""
             facts = assistant_tools.dish_facts(dish_name)
             note("dish_facts", MENU_SOURCE)
-            return json.dumps(facts) if facts else f"No dish called {dish_name}."
+            if not facts:
+                return f"No dish called {dish_name}."
+            return json.dumps({"dishes": facts, "allergy_note": ALLERGY_WARNING})   # NEW (R5)
 
         @tool
         def my_order(order_number: str | None = None) -> str:
@@ -196,7 +222,10 @@ class AgentService:
         try:
             graph = self.build_graph(self.make_tools(answer, user_id, latitude, longitude))
             final = graph.invoke({"messages": [SystemMessage(SYSTEM_PROMPT), HumanMessage(question)],
-                                  "rounds": 0})
+                                  "rounds": 0},
+                                 config=trace_config(user_id, latitude))             # NEW Rule 9
+            # NEW Rule 10: the text of every tool result (ToolMessage) the model read
+            answer.contexts = [m.text for m in final["messages"] if isinstance(m, ToolMessage)]
             # .text = the reply as plain text (OpenAI can send it as a list of parts)
             answer.answer = final["messages"][-1].text.strip()
         except Exception as error:                                                  # Rule 8

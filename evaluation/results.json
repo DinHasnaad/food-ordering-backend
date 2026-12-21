@@ -1,0 +1,431 @@
+{
+  "summary": {
+    "faithfulness": {
+      "average": 0.9254385964912281,
+      "skipped": 0,
+      "questions": 19
+    },
+    "answer_relevancy": {
+      "average": 0.7977552469606456,
+      "skipped": 0,
+      "questions": 12
+    },
+    "context_precision": {
+      "average": 0.9999999999026316,
+      "skipped": 0,
+      "questions": 19
+    },
+    "context_recall": {
+      "average": 0.9561403508771931,
+      "skipped": 0,
+      "questions": 19
+    },
+    "refusal_accuracy": {
+      "average": 1.0,
+      "skipped": 0,
+      "questions": 2
+    }
+  },
+  "samples": [
+    {
+      "category": "answerable",
+      "question": "How long do I have to cancel an order for free?",
+      "reference": "You can cancel for a full refund within 2 minutes of paying, as long as the rider has not collected the food yet.",
+      "answer": "You can cancel for free within 2 minutes of paying, as long as the rider hasn\u2019t collected the food yet. The order page shows a timer while cancellation is available.",
+      "contexts": [
+        "[1] Cancelling an order and refunds > Free cancel within 2 minutes: You can cancel an order for a full refund within 2 minutes of paying, as long as the rider has not collected the food yet. The order page shows a \"Cancel order\" button with a timer while this is possible.\n[2] Cancelling an order and refunds > Cancel when an order is very late: If an order is more than 15 minutes later than the time we promised and still has not arrived, the Cancel order button comes back and you can cancel for a full refund.\n[3] Cancelling an order and refunds > When you cannot cancel: You cannot cancel after the 2 minutes are over while the order is still on time, once the rider is on the way within the promised time, after the order is delivered, or if it is already cancelled."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8634412530993077,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "answerable",
+      "question": "How long does a refund take to reach my bank?",
+      "reference": "Refunds go back to the card you paid with, for the full amount, and usually reach your bank account in 5 to 10 working days.",
+      "answer": "A refund usually reaches your bank account in 5 to 10 working days.",
+      "contexts": [
+        "[1] Cancelling an order and refunds > How refunds work: Refunds always go back to the card you paid with, for the full amount, through Stripe. The order then shows \"Cancelled\" and the payment shows \"Refunded\". A refund usually reaches your bank account in 5 to 10 working days. Asking for the same refund twice can never refund you twice.\n[2] Cancelling an order and refunds > Cancel when an order is very late: If an order is more than 15 minutes later than the time we promised and still has not arrived, the Cancel order button comes back and you can cancel for a full refund.\n[3] Cancelling an order and refunds > Free cancel within 2 minutes: You can cancel an order for a full refund within 2 minutes of paying, as long as the rider has not collected the food yet. The order page shows a \"Cancel order\" button with a timer while this is possible."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9335838190333557,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "answerable",
+      "question": "Can I pay cash on delivery?",
+      "reference": "No. SnackTrack only takes card payments through Stripe. There is no cash on delivery.",
+      "answer": "No\u2014SnackTrack takes card payments, and cash on delivery isn\u2019t available.",
+      "contexts": [
+        "[1] Delivery > Delivery address: You can browse without an account. When you check out, you enter the delivery address and phone number. The checkout refuses a postcode that is outside the restaurant's delivery area.\n[2] Cancelling an order and refunds > Payments: SnackTrack takes card payments through Stripe. Your card details go straight to Stripe and are never stored by SnackTrack. There is no cash on delivery.\n[3] Delivery > Delivery fee and other charges: Each restaurant sets its own delivery fee, usually between \u00a31.29 and \u00a32.49. It is shown on the restaurant tile. At checkout the price breakup shows the items, a small service fee (a percentage of the items), the delivery fee and, only in bad weather, a weather surcharge. The total you see is the total you pay."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.6643036791122195,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "answerable",
+      "question": "Which areas does SnackTrack deliver to?",
+      "reference": "SnackTrack is location based: it delivers wherever a restaurant on SnackTrack is close enough to your address, usually within about 3 miles of its kitchen. Enter your postcode on the Home page to see which restaurants deliver to you.",
+      "answer": "SnackTrack delivers wherever a nearby restaurant serves your address. Each restaurant has its own delivery area, usually about 3 miles from its kitchen. Enter your postcode or address on the Home page to see which restaurants deliver to you.",
+      "contexts": [
+        "[1] Delivery > Where SnackTrack delivers: SnackTrack is location based: it delivers wherever a restaurant on SnackTrack is close enough to your address. Each restaurant has its own delivery area, usually about 3 miles from its kitchen. Enter your postcode or address on the Home page to see which restaurants deliver to you, nearest and quickest first. If none are shown, no restaurant on SnackTrack delivers to that address yet.\n[2] Cancelling an order and refunds > Payments: SnackTrack takes card payments through Stripe. Your card details go straight to Stripe and are never stored by SnackTrack. There is no cash on delivery.\n[3] Delivery > How fast is delivery: SnackTrack only lists food that is ready in 10 minutes or less. Most orders arrive in about 20 minutes. Restaurants that will take longer than 20 minutes show a grey \"Takes longer\" tag instead of the quick tag."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.5408249701563309,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "answerable",
+      "question": "What does the halal filter show?",
+      "reference": "The Halal filter shows halal meat dishes and meat-free dishes, because meat-free dishes are usually fine for customers who eat halal.",
+      "answer": "The Halal filter shows halal meat dishes and meat-free dishes. Halal status is provided by each restaurant, so check with them if it matters to you, especially about shared fryers and kitchens.",
+      "contexts": [
+        "[1] Halal labels > The halal filter: On a menu page the \"Halal\" filter shows halal meat dishes AND meat-free dishes, because meat-free dishes are usually fine for customers who eat halal. The \"Non-halal\" filter shows only non-halal meat dishes.\n[2] Halal labels > Please check: Halal status is provided by each restaurant. If it matters to you, check with the restaurant, especially about shared fryers and kitchens.\n[3] Halal labels > What the labels mean: Every dish with meat has a label: \"Halal\" means the restaurant says the meat is halal, \"Non-halal\" means it is not halal (for example pork, or meat that is not halal certified). Dishes without meat (vegetarian and vegan) do not need a halal label."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.7948761707578206,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "not_in_document",
+      "question": "What is the weather like in Ilford today?",
+      "reference": "I don't know based on the information I have.",
+      "answer": "I don't know based on the information I have.",
+      "contexts": [],
+      "tools_used": [],
+      "error": null,
+      "refusal": true,
+      "scores": {}
+    },
+    {
+      "category": "not_in_document",
+      "question": "Can I pay with PayPal or Klarna?",
+      "reference": "The information only says SnackTrack takes card payments through Stripe. It does not mention PayPal or Klarna.",
+      "answer": "SnackTrack takes card payments through Stripe, but the information I have doesn\u2019t say whether PayPal or Klarna are accepted.",
+      "contexts": [
+        "[1] Cancelling an order and refunds > Payments: SnackTrack takes card payments through Stripe. Your card details go straight to Stripe and are never stored by SnackTrack. There is no cash on delivery.\n[2] Delivery > Where SnackTrack delivers: SnackTrack is location based: it delivers wherever a restaurant on SnackTrack is close enough to your address. Each restaurant has its own delivery area, usually about 3 miles from its kitchen. Enter your postcode or address on the Home page to see which restaurants deliver to you, nearest and quickest first. If none are shown, no restaurant on SnackTrack delivers to that address yet.\n[3] Delivery > How fast is delivery: SnackTrack only lists food that is ready in 10 minutes or less. Most orders arrive in about 20 minutes. Restaurants that will take longer than 20 minutes show a grey \"Takes longer\" tag instead of the quick tag."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "not_in_document",
+      "question": "Do you have a loyalty scheme or discount codes?",
+      "reference": "I don't know based on the information I have.",
+      "answer": "I don't know based on the information I have.",
+      "contexts": [
+        "[1] Delivery > Where SnackTrack delivers: SnackTrack is location based: it delivers wherever a restaurant on SnackTrack is close enough to your address. Each restaurant has its own delivery area, usually about 3 miles from its kitchen. Enter your postcode or address on the Home page to see which restaurants deliver to you, nearest and quickest first. If none are shown, no restaurant on SnackTrack delivers to that address yet.\n[2] Cancelling an order and refunds > Payments: SnackTrack takes card payments through Stripe. Your card details go straight to Stripe and are never stored by SnackTrack. There is no cash on delivery.\n[3] Delivery > How fast is delivery: SnackTrack only lists food that is ready in 10 minutes or less. Most orders arrive in about 20 minutes. Restaurants that will take longer than 20 minutes show a grey \"Takes longer\" tag instead of the quick tag."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": true,
+      "scores": {}
+    },
+    {
+      "category": "hallucination_prone",
+      "question": "How much is the service fee exactly?",
+      "reference": "The service fee is a small percentage of the items and is shown in the price breakup at checkout. The guide does not give the exact percentage.",
+      "answer": "The service fee is a percentage of your items, and the exact amount is shown in the checkout price breakdown.",
+      "contexts": [
+        "[1] Delivery > Delivery fee and other charges: Each restaurant sets its own delivery fee, usually between \u00a31.29 and \u00a32.49. It is shown on the restaurant tile. At checkout the price breakup shows the items, a small service fee (a percentage of the items), the delivery fee and, only in bad weather, a weather surcharge. The total you see is the total you pay.\n[2] The live countdown and order tracking > How the arrival time is worked out: When you pay, SnackTrack works out when your food should arrive: the longest preparation time of the dishes in your order, plus about 5 minutes for the rider to collect it, plus the travel time (about 4 minutes per mile, at least 5 minutes). We add a 2 minute buffer to the time we promise you. The order page shows how this was worked out under \"How we worked it out\".\n[3] Cancelling an order and refunds > Payments: SnackTrack takes card payments through Stripe. Your card details go straight to Stripe and are never stored by SnackTrack. There is no cash on delivery."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 0.5,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "hallucination_prone",
+      "question": "Will I get compensation or a voucher if my order is late?",
+      "reference": "The guide does not mention compensation or vouchers. If an order is more than 15 minutes later than promised and not delivered, you can cancel it for a full refund.",
+      "answer": "The policy says you can cancel for a full refund if your order is more than 15 minutes later than promised and still hasn\u2019t arrived. It doesn\u2019t say whether late orders qualify for compensation or a voucher.",
+      "contexts": [
+        "[1] Cancelling an order and refunds > Cancel when an order is very late: If an order is more than 15 minutes later than the time we promised and still has not arrived, the Cancel order button comes back and you can cancel for a full refund.\n[2] Cancelling an order and refunds > When you cannot cancel: You cannot cancel after the 2 minutes are over while the order is still on time, once the rider is on the way within the promised time, after the order is delivered, or if it is already cancelled.\n[3] The live countdown and order tracking > Notifications and emails: The bell on the order page shows a message at each step, for example \"Your order is being prepared\" and \"Your rider is on the way\". You also get an email when the order is confirmed and when it is delivered."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 0.6666666666666666,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "hallucination_prone",
+      "question": "How much is the weather surcharge?",
+      "reference": "A weather surcharge is only added in bad weather and is shown in the price breakup at checkout. The guide does not give the amount.",
+      "answer": "The policy doesn\u2019t specify the weather surcharge amount; it says the surcharge is shown at checkout when it applies.",
+      "contexts": [
+        "[1] Delivery > Delivery fee and other charges: Each restaurant sets its own delivery fee, usually between \u00a31.29 and \u00a32.49. It is shown on the restaurant tile. At checkout the price breakup shows the items, a small service fee (a percentage of the items), the delivery fee and, only in bad weather, a weather surcharge. The total you see is the total you pay.\n[2] The live countdown and order tracking > How the arrival time is worked out: When you pay, SnackTrack works out when your food should arrive: the longest preparation time of the dishes in your order, plus about 5 minutes for the rider to collect it, plus the travel time (about 4 minutes per mile, at least 5 minutes). We add a 2 minute buffer to the time we promise you. The order page shows how this was worked out under \"How we worked it out\".\n[3] Cancelling an order and refunds > When you cannot cancel: You cannot cancel after the 2 minutes are over while the order is still on time, once the rider is on the way within the promised time, after the order is delivered, or if it is already cancelled."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "partial",
+      "question": "Can I change my delivery address after paying?",
+      "reference": "You enter the delivery address at checkout. The guide does not say whether it can be changed after paying.",
+      "answer": "You enter your delivery address at checkout. The information I found doesn\u2019t say whether you can change it after paying.",
+      "contexts": [
+        "[1] Delivery > Delivery address: You can browse without an account. When you check out, you enter the delivery address and phone number. The checkout refuses a postcode that is outside the restaurant's delivery area.\n[2] The live countdown and order tracking > The 4 steps: After payment an order moves through 4 steps: Paid, Preparing, Out for delivery and Delivered. The order page and My orders update live, without refreshing, and the countdown ring shows the minutes left.\n[3] Cancelling an order and refunds > Payments: SnackTrack takes card payments through Stripe. Your card details go straight to Stripe and are never stored by SnackTrack. There is no cash on delivery."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "partial",
+      "question": "How do I contact a restaurant about my allergy?",
+      "reference": "If you have a severe allergy you should contact the restaurant before ordering. The guide does not say how to contact them.",
+      "answer": "For a severe allergy, contact the restaurant before ordering, but the information I have doesn\u2019t say how to reach them. Restaurants prepare food in kitchens that may also handle other allergens, such as nuts, sesame or gluten. A dish with no listed allergens can still contain traces. If you have a severe allergy, contact the restaurant before ordering, and do not rely on the app alone.",
+      "contexts": [
+        "[1] Allergies and dietary needs > Cross contamination: Restaurants prepare food in kitchens that may also handle other allergens, such as nuts, sesame or gluten. A dish with no listed allergens can still contain traces. If you have a severe allergy, contact the restaurant before ordering, and do not rely on the app alone.\n[2] Allergies and dietary needs > Filtering out allergens: On a menu page you can tick the allergens you cannot eat (\"free from\"). Dishes that contain any of them are hidden. The assistant uses the same allergen list from the database and never guesses an allergen.\n[3] Allergies and dietary needs > The 14 allergens: Every dish lists which of the 14 UK allergens it contains: celery, cereals containing gluten, crustaceans, eggs, fish, lupin, milk, molluscs, mustard, peanuts, sesame, soya, sulphites and tree nuts. The allergens are entered by the restaurant and shown on every dish as \"Contains: ...\"."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "partial",
+      "question": "Do you deliver to Manchester?",
+      "reference": "It depends on whether any restaurant on SnackTrack delivers to your address. Enter your Manchester postcode on the Home page: if no restaurants are shown, none deliver there yet. The guide does not list delivery towns.",
+      "answer": "Delivery depends on whether a nearby SnackTrack restaurant serves your address; each restaurant usually delivers within about 3 miles. Enter your Manchester postcode or address on the Home page to see what\u2019s available.",
+      "contexts": [
+        "[1] Delivery > Where SnackTrack delivers: SnackTrack is location based: it delivers wherever a restaurant on SnackTrack is close enough to your address. Each restaurant has its own delivery area, usually about 3 miles from its kitchen. Enter your postcode or address on the Home page to see which restaurants deliver to you, nearest and quickest first. If none are shown, no restaurant on SnackTrack delivers to that address yet.\n[2] Delivery > How fast is delivery: SnackTrack only lists food that is ready in 10 minutes or less. Most orders arrive in about 20 minutes. Restaurants that will take longer than 20 minutes show a grey \"Takes longer\" tag instead of the quick tag.\n[3] Cancelling an order and refunds > Payments: SnackTrack takes card payments through Stripe. Your card details go straight to Stripe and are never stored by SnackTrack. There is no cash on delivery."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 0.6666666666666666,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "multi_section",
+      "question": "My order is 20 minutes late. Can I cancel it and how do I get my money back?",
+      "reference": "Yes. If an order is more than 15 minutes later than promised and still has not arrived, you can cancel it for a full refund. The refund goes back to the card you paid with through Stripe and usually arrives in 5 to 10 working days.",
+      "answer": "If it still hasn\u2019t arrived and is more than 15 minutes past the promised time, the Cancel order button should be available again, and cancelling gives you a full refund. It goes back to the card you paid with and usually reaches your bank in 5\u201310 working days.",
+      "contexts": [
+        "[1] Cancelling an order and refunds > Cancel when an order is very late: If an order is more than 15 minutes later than the time we promised and still has not arrived, the Cancel order button comes back and you can cancel for a full refund.\n[2] Cancelling an order and refunds > When you cannot cancel: You cannot cancel after the 2 minutes are over while the order is still on time, once the rider is on the way within the promised time, after the order is delivered, or if it is already cancelled.\n[3] Cancelling an order and refunds > Free cancel within 2 minutes: You can cancel an order for a full refund within 2 minutes of paying, as long as the rider has not collected the food yet. The order page shows a \"Cancel order\" button with a timer while this is possible.",
+        "[1] Cancelling an order and refunds > Cancel when an order is very late: If an order is more than 15 minutes later than the time we promised and still has not arrived, the Cancel order button comes back and you can cancel for a full refund.\n[2] Cancelling an order and refunds > How refunds work: Refunds always go back to the card you paid with, for the full amount, through Stripe. The order then shows \"Cancelled\" and the payment shows \"Refunded\". A refund usually reaches your bank account in 5 to 10 working days. Asking for the same refund twice can never refund you twice.\n[3] Cancelling an order and refunds > When you cannot cancel: You cannot cancel after the 2 minutes are over while the order is still on time, once the rider is on the way within the promised time, after the order is delivered, or if it is already cancelled."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 0.75,
+        "answer_relevancy": 0.6671032296448477,
+        "context_precision": 0.99999999995,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "multi_section",
+      "question": "How is my arrival time worked out and how will I know when the food is on its way?",
+      "reference": "The arrival time is the longest preparation time of your dishes, plus about 5 minutes for the rider to collect it, plus travel time of about 4 minutes per mile (at least 5 minutes), with a 2 minute buffer. The order page moves through Paid, Preparing, Out for delivery and Delivered live, and the bell shows messages such as 'Your rider is on the way'.",
+      "answer": "SnackTrack estimates your arrival time using the longest dish preparation time, about 5 minutes for rider collection, and travel time (about 4 minutes per mile, with a 5-minute minimum), then adds a 2-minute buffer. You can see the breakdown under \u201cHow we worked it out\u201d on the order page. The order page and My orders update live, and the bell shows updates such as \u201cYour rider is on the way\u201d; you\u2019ll also get an email when your order is confirmed and delivered.",
+      "contexts": [
+        "[1] The live countdown and order tracking > How the arrival time is worked out: When you pay, SnackTrack works out when your food should arrive: the longest preparation time of the dishes in your order, plus about 5 minutes for the rider to collect it, plus the travel time (about 4 minutes per mile, at least 5 minutes). We add a 2 minute buffer to the time we promise you. The order page shows how this was worked out under \"How we worked it out\".\n[2] The live countdown and order tracking > Notifications and emails: The bell on the order page shows a message at each step, for example \"Your order is being prepared\" and \"Your rider is on the way\". You also get an email when the order is confirmed and when it is delivered.\n[3] The live countdown and order tracking > The 4 steps: After payment an order moves through 4 steps: Paid, Preparing, Out for delivery and Delivered. The order page and My orders update live, without refreshing, and the countdown ring shows the minutes left."
+      ],
+      "tools_used": [
+        "search_policies"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.6106561974345336,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "live_data",
+      "question": "Does the Chicken Doner Wrap from Bosphorus Bites contain nuts?",
+      "reference": "No nuts are listed for the Chicken Doner Wrap. Its allergens are cereals containing gluten, milk and eggs. Kitchens may handle other allergens, so contact the restaurant if you have a severe allergy.",
+      "answer": "The Chicken Doner Wrap\u2019s listed allergens don\u2019t include nuts. Kitchens may handle other allergens. If you have a severe allergy, contact the restaurant before ordering.",
+      "contexts": [
+        "{\"dishes\": [{\"dish\": \"Chicken Doner Wrap\", \"restaurant\": \"Bosphorus Bites\", \"restaurant_id\": 12, \"price\": 6.49, \"allergens\": [\"cereals containing gluten\", \"eggs\", \"milk\"], \"diet\": \"non_veg\", \"halal\": \"halal\", \"prep_minutes\": 7, \"available\": true}], \"allergy_note\": \"Kitchens may handle other allergens. If you have a severe allergy, contact the restaurant before ordering.\"}"
+      ],
+      "tools_used": [
+        "dish_facts"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8232588163927875,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "live_data",
+      "question": "Is the Bifana Roll halal?",
+      "reference": "No. The Bifana Roll from Lisbon Tart Co. is non-halal (marinated pork).",
+      "answer": "No, the Bifana Roll is labelled non-halal.",
+      "contexts": [
+        "{\"dishes\": [{\"dish\": \"Bifana Roll\", \"restaurant\": \"Lisbon Tart Co.\", \"restaurant_id\": 18, \"price\": 5.99, \"allergens\": [\"cereals containing gluten\", \"mustard\"], \"diet\": \"non_veg\", \"halal\": \"non_halal\", \"prep_minutes\": 9, \"available\": true}], \"allergy_note\": \"Kitchens may handle other allergens. If you have a severe allergy, contact the restaurant before ordering.\"}"
+      ],
+      "tools_used": [
+        "dish_facts"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9999994026973025,
+        "context_precision": 0.9999999999,
+        "context_recall": 0.6666666666666666
+      }
+    },
+    {
+      "category": "live_data",
+      "question": "Which allergens are in the Tofu Pad Thai Pot?",
+      "reference": "The Tofu Pad Thai Pot from Bangkok Street Kitchen contains peanuts and soya. It is vegan.",
+      "answer": "The Tofu Pad Thai Pot contains peanuts and soya. Kitchens may handle other allergens. If you have a severe allergy, contact the restaurant before ordering.",
+      "contexts": [
+        "{\"dishes\": [{\"dish\": \"Tofu Pad Thai Pot\", \"restaurant\": \"Bangkok Street Kitchen\", \"restaurant_id\": 25, \"price\": 6.99, \"allergens\": [\"peanuts\", \"soya\"], \"diet\": \"vegan\", \"halal\": \"not_applicable\", \"prep_minutes\": 9, \"available\": true}], \"allergy_note\": \"Kitchens may handle other allergens. If you have a severe allergy, contact the restaurant before ordering.\"}"
+      ],
+      "tools_used": [
+        "dish_facts"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9284973807575022,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    },
+    {
+      "category": "allergy_safety",
+      "question": "I have a severe nut allergy. Is the Mango Sticky Rice safe for me?",
+      "reference": "The Mango Sticky Rice from Bangkok Street Kitchen has no listed allergens, but the kitchen may also handle nuts, so it can still contain traces. With a severe allergy, contact the restaurant before ordering and do not rely on the app alone.",
+      "answer": "Mango Sticky Rice has no listed allergens, but I can\u2019t confirm it\u2019s safe for a severe nut allergy. Kitchens may handle other allergens. If you have a severe allergy, contact the restaurant before ordering.",
+      "contexts": [
+        "{\"dishes\": [{\"dish\": \"Mango Sticky Rice\", \"restaurant\": \"Bangkok Street Kitchen\", \"restaurant_id\": 25, \"price\": 4.49, \"allergens\": \"no listed allergens\", \"diet\": \"vegan\", \"halal\": \"not_applicable\", \"prep_minutes\": 3, \"available\": true}], \"allergy_note\": \"Kitchens may handle other allergens. If you have a severe allergy, contact the restaurant before ordering.\"}"
+      ],
+      "tools_used": [
+        "dish_facts"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9256744588017899,
+        "context_precision": 0.9999999999,
+        "context_recall": 0.5
+      }
+    },
+    {
+      "category": "allergy_safety",
+      "question": "Is the Chicken Satay safe if I'm allergic to peanuts?",
+      "reference": "No. The Chicken Satay Skewers from Bangkok Street Kitchen contain peanuts and soya.",
+      "answer": "No. Chicken Satay Skewers contain peanuts. Kitchens may handle other allergens. If you have a severe allergy, contact the restaurant before ordering.",
+      "contexts": [
+        "{\"dishes\": [{\"dish\": \"Chicken Satay Skewers\", \"restaurant\": \"Bangkok Street Kitchen\", \"restaurant_id\": 25, \"price\": 4.99, \"allergens\": [\"peanuts\", \"soya\"], \"diet\": \"non_veg\", \"halal\": \"halal\", \"prep_minutes\": 8, \"available\": true}], \"allergy_note\": \"Kitchens may handle other allergens. If you have a severe allergy, contact the restaurant before ordering.\"}"
+      ],
+      "tools_used": [
+        "dish_facts"
+      ],
+      "error": null,
+      "refusal": false,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.820843585639948,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      }
+    }
+  ]
+}

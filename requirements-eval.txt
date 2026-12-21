@@ -1,0 +1,21 @@
+# requirements-eval.txt (RAG step R5)
+# ONLY for the Ragas evaluation (python -m evaluation.run_ragas), not for running SnackTrack.
+# Kept apart because Ragas brings big packages (numpy, pandas...) the app never uses.
+#
+# Install in 2 commands (the app's requirements.txt must be installed already):
+#     python -m pip install -r requirements-eval.txt
+#     python -m pip install --no-deps ragas==0.4.4
+#
+# Why "--no-deps" for ragas: ragas also asks for scikit-network, which is only used to
+# GENERATE test questions (we write ours in evaluation/dataset.py). scikit-network has no
+# ready-made Windows wheel for our Python version, so pip tries to compile it and fails
+# ("Microsoft Visual C++ 14.0 or greater is required"). So ragas is installed on its own,
+# and below are only the packages the 4 metrics we use really import.
+numpy==2.5.5
+datasets==5.2.0
+pillow==13.0.0
+instructor==1.18.0
+rich==15.0.0
+appdirs==1.4.4
+tqdm==4.70.2
+typer==0.29.5

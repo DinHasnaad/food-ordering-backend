@@ -115,6 +115,8 @@ def test_find_dishes_uses_request_location():
     assert args["free_from"] == ["nuts"] and args["words"] == "wrap"
     assert (args["latitude"], args["longitude"]) == (51.54, -0.14)
     assert result.sources == ["SnackTrack menu (live)"]
+    # NEW (R5) Rule 6: the allergy warning comes back WITH the dishes
+    assert "severe allergy" in result.contexts[0] and '"dishes"' in result.contexts[0]
 
 
 # Rule 3: my_order uses the LOGGED-IN user's id; a guest gets "please log in", no database call
@@ -159,7 +161,8 @@ def test_instructions_and_dont_know():
     assert result.answer == DONT_KNOW and result.sources == []
     instructions = model.calls[0][1][0].content
     assert "Never answer from your own memory" in instructions
-    assert DONT_KNOW in instructions and "severe allergy" in instructions
+    assert DONT_KNOW in instructions and "allergy_note" in instructions   # CHANGED (R5)
+    assert "START with the part you know" in instructions                # NEW (R5): partial answers
 
 
 # Rule 8: OpenAI (or the knowledge database) failing -> AssistantUnavailableError

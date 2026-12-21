@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 
 from app.live_updates import live_updates
+from app.assistant.tracing import turn_on_tracing     # NEW (RAG step R5)
 
 
 # NEW (#32) LIFESPAN: code that runs once when the API starts (before "yield")
@@ -20,6 +21,10 @@ from app.live_updates import live_updates
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     live_updates.start(settings.kafka_bootstrap_servers)
+    # NEW (RAG step R5): LangSmith tracing for the assistant, only if switched on in .env.
+    # Done here (on start) and not when the file is imported, so the tests (which don't
+    # run the lifespan) never send traces.
+    turn_on_tracing()
     yield
     live_updates.stop()
 
