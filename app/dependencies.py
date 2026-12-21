@@ -36,3 +36,17 @@ def require_role(*allowed_roles: str):
             raise HTTPException(status_code=403, detail="You are not allowed to do this")
         return user
     return check_role
+
+# NEW (RAG step R3): like get_current_user, but a guest is allowed. Returns the user, or None
+# when there is no token (or it is expired), instead of answering 401. Used by the assistant:
+# anyone can ask about dishes and policies, only logged-in customers can ask about their order.
+optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
+
+
+def get_optional_user(token: str | None = Depends(optional_oauth2_scheme)) -> dict | None:
+    if not token:
+        return None
+    try:
+        return get_current_user(token)
+    except HTTPException:
+        return None

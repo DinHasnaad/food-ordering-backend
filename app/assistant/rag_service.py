@@ -62,6 +62,7 @@ class RagService:
     # chat_model: a LangChain chat model (ChatOpenAI, or a fake in the tests)
     def __init__(self, knowledge_store, chat_model):
         self.knowledge_store = knowledge_store
+        self.chat_model = chat_model    # NEW (R3): the agent reuses the same chat model
         # A LangChain "chain": prompt -> model -> plain text. The | joins the steps.
         self.chain = PROMPT | chat_model | StrOutputParser()
 
