@@ -58,3 +58,5 @@ from app.routers import notifications
 app.include_router(notifications.router)  # NEW: /api/notifications, the bell (#35)
 from app.routers import ratings
 app.include_router(ratings.router)      # NEW: rate a delivered order + restaurant ratings (#38)
+from app.routers import assistant
+app.include_router(assistant.router)    # NEW: /api/assistant/ask, the "Ask SnackTrack" assistant (#96)
