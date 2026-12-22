@@ -12,8 +12,10 @@ from app.delivery_time import QUICK_MINUTES, delivery_minutes   # NEW (#72)
 from app.opening_hours import open_status, uk_now
 from app.schemas.restaurant import MenuItemOut, MenuSection, RestaurantCard, RestaurantMenu
 from app.schemas.restaurant import SearchResult   # NEW (#36)
+from app.schemas.restaurant import ReadyFastDish  # NEW (#42)
 
 MIN_SEARCH_LENGTH = 2    # NEW (#36): shorter words are ignored ("a" would match nothing useful)
+READY_FAST_COUNT = 5     # NEW (#42): how many dishes the "Ready fast near you" row shows
 
 
 # Raised when someone asks for a restaurant id that does not exist.
@@ -204,3 +206,31 @@ class RestaurantService:
         cards = self.list_restaurants(now, latitude, longitude) # Rule 16
         return [SearchResult(**card.model_dump(), matching_dishes=matches[card.id])   # Rule 17
                 for card in cards if card.id in matches]
+
+    # NEW (#42): GET /api/restaurants/ready-fast?lat=..&lng=..
+    # The Home page row "Ready fast near you": the dishes with the shortest prep time.
+    # Rule 18: only dishes from restaurants that are OPEN now and (when the location is
+    #          known) deliver to me, so we start from list_restaurants, like search does
+    # Rule 19: shortest prep time first, then cheapest (the repository sorts them)
+    # Rule 20: at most ONE dish per restaurant, so the row shows 5 different places
+    #          instead of 5 kinds of crisps from the same shop
+    def ready_fast(self, now: datetime | None = None,
+                   latitude: float | None = None,
+                   longitude: float | None = None,
+                   count: int = READY_FAST_COUNT) -> list[ReadyFastDish]:
+        cards = self.list_restaurants(now, latitude, longitude)
+        names = {card.id: card.name for card in cards if card.is_open}      # Rule 18
+        dishes = []
+        used = set()        # restaurant ids that already have a dish in the row
+        for dish in self.restaurant_repo.quickest_dishes(list(names)):      # Rule 19
+            if dish.restaurant_id in used:                                   # Rule 20
+                continue
+            used.add(dish.restaurant_id)
+            dishes.append(ReadyFastDish(
+                id=dish.id, name=dish.name, section=dish.section, price=float(dish.price),
+                prep_minutes=dish.prep_minutes, diet_type=dish.diet_type,
+                halal_status=dish.halal_status, restaurant_id=dish.restaurant_id,
+                restaurant_name=names[dish.restaurant_id]))
+            if len(dishes) == count:
+                break
+        return dishes

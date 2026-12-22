@@ -9,6 +9,7 @@ from app.database import get_db
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.rating_repository import RatingRepository   # NEW (#38)
 from app.schemas.restaurant import RestaurantCard, RestaurantMenu, SearchResult
+from app.schemas.restaurant import ReadyFastDish   # NEW (#42)
 from app.services.restaurant_service import RestaurantNotFoundError, RestaurantService, UnknownAllergenError
 from app.services.restaurant_service import UnknownFilterError   # NEW (#37)
 
@@ -61,3 +62,12 @@ def list_restaurants(lat: float | None = None, lng: float | None = None,
 def search_restaurants(q: str, lat: float | None = None, lng: float | None = None,
                        service: RestaurantService = Depends(get_restaurant_service)):
     return service.search(q, latitude=lat, longitude=lng)
+
+
+# NEW (#42): GET /api/restaurants/ready-fast?lat=..&lng=.. -> up to 5 dishes with the
+# shortest prep time, one per open restaurant that delivers to me (Home page row).
+# No login needed. lat and lng are optional, like the restaurant list.
+@router.get("/ready-fast", response_model=list[ReadyFastDish])
+def ready_fast(lat: float | None = None, lng: float | None = None,
+               service: RestaurantService = Depends(get_restaurant_service)):
+    return service.ready_fast(latitude=lat, longitude=lng)

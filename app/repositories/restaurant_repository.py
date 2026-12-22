@@ -76,6 +76,18 @@ class RestaurantRepository(BaseRepository):
         )
         return self.db.scalars(query).first()
 
+    # EXTRA (#42): the available dishes of the given restaurants, quickest first, in ONE query:
+    # SELECT * FROM menu_items WHERE restaurant_id IN (...) AND is_available
+    # ORDER BY prep_minutes, price, id
+    # (no ": list[int]" type hint here: inside this class "list" means the list() method above)
+    def quickest_dishes(self, restaurant_ids):
+        if not restaurant_ids:
+            return []          # "IN ()" with nothing in it: no need to ask the database
+        query = (select(MenuItem)
+                 .where(MenuItem.restaurant_id.in_(restaurant_ids), MenuItem.is_available)
+                 .order_by(MenuItem.prep_minutes, MenuItem.price, MenuItem.id))
+        return self.db.scalars(query).all()
+
     # EXTRA (#36): full-text search. Returns {restaurant id: [names of matching dishes]}.
     # websearch_to_tsquery('english', 'pizzas') turns the typed words into stems ('pizza'),
     # the same way the search_vector columns were made, so "pizzas" finds "Pizza".
