@@ -13,6 +13,7 @@ from app.opening_hours import open_status, uk_now
 from app.schemas.restaurant import MenuItemOut, MenuSection, RestaurantCard, RestaurantMenu
 from app.schemas.restaurant import SearchResult   # NEW (#36)
 from app.schemas.restaurant import ReadyFastDish  # NEW (#42)
+from app.schemas.restaurant import LatestReview   # NEW (menu header)
 
 MIN_SEARCH_LENGTH = 2    # NEW (#36): shorter words are ignored ("a" would match nothing useful)
 READY_FAST_COUNT = 5     # NEW (#42): how many dishes the "Ready fast near you" row shows
@@ -55,9 +56,12 @@ class RestaurantService:
     # "now" can be given by a test; normally it is None and we use the UK time right now
     # NEW (#55): free_from = allergens the customer can't eat, e.g. ["peanuts", "milk"]
     # NEW (#37): diet = "vegetarian", "vegan" or "non_veg"; halal = "halal" or "non_halal"
+    # NEW (menu header): latitude/longitude = where the customer is, for "0.8 mi away"
     def get_menu(self, restaurant_id: int, now: datetime | None = None,
                  free_from: list[str] | None = None,
-                 diet: str | None = None, halal: str | None = None) -> RestaurantMenu:
+                 diet: str | None = None, halal: str | None = None,
+                 latitude: float | None = None,
+                 longitude: float | None = None) -> RestaurantMenu:
         # Rule 1: the restaurant must exist
         restaurant = self.restaurant_repo.get_by_id(restaurant_id)
         if restaurant is None:
@@ -116,6 +120,20 @@ class RestaurantService:
         # NEW Rule 13 (#38): average stars and count, (None, 0) = "New"
         average, count = self.rating_summary().get(restaurant.id, (None, 0))
 
+        # NEW Rule 14 (menu header): miles away, only when the customer's location is known
+        distance = None
+        if latitude is not None and longitude is not None:
+            distance = round(miles_between(latitude, longitude,
+                                           restaurant.latitude, restaurant.longitude), 1)
+
+        # NEW Rule 15 (menu header): the newest rating WITH a written comment
+        # (star-only ratings are skipped); None = no written reviews yet
+        latest = None
+        if self.rating_repo is not None:
+            review = self.rating_repo.latest_with_comment(restaurant.id)
+            if review is not None:
+                latest = LatestReview(stars=review.stars, comment=review.comment)
+
         return RestaurantMenu(
             id=restaurant.id,
             name=restaurant.name,
@@ -129,6 +147,10 @@ class RestaurantService:
             sections=sections,
             rating_average=average,     # NEW (#38)
             rating_count=count,         # NEW (#38)
+            description=restaurant.description,     # NEW (menu header)
+            photo_url=restaurant.photo_url,         # NEW (menu header)
+            distance_miles=distance,                # NEW Rule 14
+            latest_review=latest,                   # NEW Rule 15
         )
 
     # All restaurants as Home page cards, each with its open/closed badge.

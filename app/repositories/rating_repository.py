@@ -37,3 +37,15 @@ class RatingRepository:
         query = (select(Rating.stars, func.count()).where(Rating.restaurant_id == restaurant_id)
                  .group_by(Rating.stars))
         return {stars: count for stars, count in self.db.execute(query)}
+
+
+    # NEW (menu header): the newest rating of one restaurant that has a written comment
+    # SELECT * FROM ratings WHERE restaurant_id = ? AND comment <> ''
+    # ORDER BY created_at DESC, id DESC LIMIT 1        (None if nobody wrote a review yet)
+    def latest_with_comment(self, restaurant_id: int) -> Rating | None:
+        query = (select(Rating)
+                 .where(Rating.restaurant_id == restaurant_id, Rating.comment.is_not(None),
+                        Rating.comment != "")
+                 .order_by(Rating.created_at.desc(), Rating.id.desc())
+                 .limit(1))
+        return self.db.scalars(query).first()

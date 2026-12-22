@@ -26,16 +26,19 @@ def get_restaurant_service(db: Session = Depends(get_db)) -> RestaurantService:
 # GET /api/restaurants/1/menu -> the menu of restaurant 1, grouped into sections
 # NEW (#55): GET /api/restaurants/1/menu?free_from=peanuts,milk -> hides dishes with peanuts or milk
 # NEW (#37): GET /api/restaurants/1/menu?diet=non_veg&halal=halal -> only halal non-veg dishes
+# NEW (menu header): &lat=..&lng=.. adds distance_miles ("0.8 mi away"); both optional
 @router.get("/{restaurant_id}/menu", response_model=RestaurantMenu)
 def view_menu(restaurant_id: int, free_from: str | None = None,
               diet: str | None = None, halal: str | None = None,
+              lat: float | None = None, lng: float | None = None,
               service: RestaurantService = Depends(get_restaurant_service)):
     # "peanuts, milk" -> ["peanuts", "milk"] (split at the commas, trim spaces, lower case)
     names = []
     if free_from:
         names = [name.strip().lower() for name in free_from.split(",")]
     try:
-        return service.get_menu(restaurant_id, free_from=names, diet=diet, halal=halal)
+        return service.get_menu(restaurant_id, free_from=names, diet=diet, halal=halal,
+                                latitude=lat, longitude=lng)
     except RestaurantNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))   # 404 = not found
     except UnknownAllergenError as error:
