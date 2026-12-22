@@ -47,6 +47,13 @@ class MenuSection(BaseModel):
     items: list[MenuItemOut]
 
 
+# NEW (menu header): the newest written review, shown on the right of the menu header
+# e.g. {"stars": 5, "comment": "Hot, fast and well wrapped."}
+class LatestReview(BaseModel):
+    stars: int
+    comment: str
+
+
 # The whole reply: the restaurant's details plus its menu split into sections
 class RestaurantMenu(BaseModel):
     id: int
@@ -62,6 +69,13 @@ class RestaurantMenu(BaseModel):
     # NEW (#38): average stars (e.g. 4.3) and how many ratings; None + 0 = "New"
     rating_average: float | None = None
     rating_count: int = 0
+    # NEW (menu header, screenshot 02): the short line under the name ("Wraps, sides, cold
+    # drinks"), the photo (None = emoji), miles away (None = location not known) and
+    # the newest written review (None = no written reviews yet)
+    description: str | None = None
+    photo_url: str | None = None
+    distance_miles: float | None = None
+    latest_review: LatestReview | None = None
 
 
 # One restaurant card on the Home page (GET /api/restaurants)

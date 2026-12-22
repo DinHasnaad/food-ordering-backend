@@ -50,6 +50,12 @@ class FakeRatingRepository:
             summary[r.restaurant_id] = (total + r.stars, count + 1)
         return {rid: (total / count, count) for rid, (total, count) in summary.items()}
 
+    # NEW (menu header): the newest rating with a comment (the last one added = the newest)
+    def latest_with_comment(self, restaurant_id):
+        written = [r for r in self.ratings
+                   if r.restaurant_id == restaurant_id and getattr(r, "comment", None)]
+        return written[-1] if written else None
+
     def count_by_stars(self, restaurant_id):
         counts = {}
         for r in self.ratings:
@@ -129,3 +135,29 @@ def test_tiles_and_menu_show_average_stars():
     assert (cards[2].rating_average, cards[2].rating_count) == (None, 0)   # Crunch Corner: "New"
     menu = service.get_menu(1, now=MONDAY_NOON)
     assert (menu.rating_average, menu.rating_count) == (4.5, 2)
+
+
+# NEW Rule 15 (restaurant_service): the menu header shows the NEWEST written review;
+# a star-only rating (no comment) is skipped, and no written reviews -> None
+def test_menu_shows_latest_written_review():
+    ratings = FakeRatingRepository()
+    service = RestaurantService(FakeRestaurantRepository(), ratings)
+    assert service.get_menu(1, now=MONDAY_NOON).latest_review is None    # nothing yet
+
+    ratings.add(SimpleNamespace(order_id=1, restaurant_id=1, stars=4, comment="Good wraps"))
+    ratings.add(SimpleNamespace(order_id=2, restaurant_id=1, stars=5,
+                                comment="Hot, fast and well wrapped."))
+    ratings.add(SimpleNamespace(order_id=3, restaurant_id=1, stars=3, comment=None))  # stars only
+    review = service.get_menu(1, now=MONDAY_NOON).latest_review
+    assert (review.stars, review.comment) == (5, "Hot, fast and well wrapped.")
+
+
+# NEW Rule 14 (restaurant_service): miles away only when the customer's location is given
+def test_menu_shows_distance_only_with_location():
+    repo = FakeRestaurantRepository()
+    wrap_rapid = repo.get_by_id(1)
+    wrap_rapid.latitude, wrap_rapid.longitude = 51.5390, -0.1426     # Camden
+    service = RestaurantService(repo)
+    assert service.get_menu(1, now=MONDAY_NOON).distance_miles is None
+    menu = service.get_menu(1, now=MONDAY_NOON, latitude=51.5450, longitude=-0.1426)
+    assert menu.distance_miles == 0.4       # about 0.67 km north = 0.4 miles
