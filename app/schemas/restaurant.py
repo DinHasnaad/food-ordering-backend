@@ -90,3 +90,17 @@ class RestaurantCard(BaseModel):
 # Empty list = the restaurant itself matched (its name, cuisine or description).
 class SearchResult(RestaurantCard):
     matching_dishes: list[str] = []
+
+
+# NEW (#42): one dish in the Home page "Ready fast near you" row
+# (GET /api/restaurants/ready-fast), e.g. Sea Salt Crisps, 0 min, at Crunch Corner
+class ReadyFastDish(BaseModel):
+    id: int
+    name: str
+    section: str               # Starters, Mains, Desserts or Drinks (picks the placeholder emoji)
+    price: float               # the normal price (the first size's price for sized dishes)
+    prep_minutes: int          # 0 = ready now (crisps, cans)
+    diet_type: str
+    halal_status: str
+    restaurant_id: int         # the tile links to this restaurant's menu
+    restaurant_name: str
