@@ -13,6 +13,7 @@ from app.config import settings
 
 from app.live_updates import live_updates
 from app.assistant.tracing import turn_on_tracing     # NEW (RAG step R5)
+from app.security_headers import add_security_headers  # NEW (#12)
 
 
 # NEW (#32) LIFESPAN: code that runs once when the API starts (before "yield")
@@ -43,6 +44,10 @@ app.add_middleware(
     allow_methods=["*"],          # GET, POST, PUT, DELETE...
     allow_headers=["*"],          # e.g. the Authorization header with the token
 )
+
+# NEW (#12): security headers on EVERY response (see security_headers.py).
+# Added AFTER CORS, so it is the outer layer and even CORS answers get the headers.
+app.middleware("http")(add_security_headers)
 
 # Add the /api/auth routes from routers/users.py
 app.include_router(users.router)
