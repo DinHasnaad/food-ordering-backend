@@ -23,6 +23,14 @@ from app.services.token_service import InvalidRefreshTokenError, TokenService
 from app.login_limiter import LoginLimiter   # NEW (#4)
 from app.rate_limiter import RateLimiter     # NEW (#12)
 from app.csrf import make_csrf_token, verify_csrf   # NEW (#12)
+import redis                                          # NEW (#13): for redis.RedisError
+from app.config import settings
+from app.email_sender import EmailSendError, SmtpEmailSender
+from app.redis_client import get_redis
+from app.repositories.reset_code_repository import ResetCodeRepository
+from app.schemas.user import ForgotPasswordRequest, MessageOut, ResetPasswordRequest
+from app.services.password_reset_service import (CodeError, GoogleAccountError, PasswordResetService,
+                                                 TooSoonError)
 
 # All routes in this file start with /api/auth and appear under "Auth" in /docs
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -140,3 +148,47 @@ def refresh(data: RefreshRequest, token_service: TokenService = Depends(get_toke
 @router.post("/logout", status_code=204, dependencies=[Depends(verify_csrf)])
 def logout(data: RefreshRequest, token_service: TokenService = Depends(get_token_service)):
     token_service.log_out(data.refresh_token)
+
+
+# NEW (#13) FORGOT PASSWORD
+# Builds the service for each request: users + refresh tokens (PostgreSQL),
+# codes (Redis) and the email sender (Mailpit on the laptop).
+def get_password_reset_service(db: Session = Depends(get_db)) -> PasswordResetService:
+    sender = SmtpEmailSender(settings.smtp_host, settings.smtp_port, settings.email_from,
+                             use_tls=settings.smtp_use_tls, username=settings.smtp_username,
+                             password=settings.smtp_password)
+    return PasswordResetService(UserRepository(db), ResetCodeRepository(get_redis()),
+                                RefreshTokenRepository(db), sender)
+
+
+# 503 = "Service Unavailable": Redis or Mailpit is not running
+NOT_AVAILABLE = "Password reset is not available right now. Please try again later."
+
+
+# POST /api/auth/forgot-password -> email a 6-digit code (if the account exists).
+# Always the SAME answer for known and unknown emails, so nobody can test which emails exist.
+@router.post("/forgot-password", response_model=MessageOut, dependencies=[Depends(verify_csrf)])
+def forgot_password(data: ForgotPasswordRequest,
+                    service: PasswordResetService = Depends(get_password_reset_service)):
+    try:
+        service.request_code(data.email)
+    except TooSoonError as error:
+        raise HTTPException(status_code=429, detail=str(error))
+    except GoogleAccountError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except (redis.RedisError, EmailSendError):
+        raise HTTPException(status_code=503, detail=NOT_AVAILABLE)
+    return MessageOut(message="If that email is registered, we've sent a code.")
+
+
+# POST /api/auth/reset-password -> check the code and save the new password
+@router.post("/reset-password", response_model=MessageOut, dependencies=[Depends(verify_csrf)])
+def reset_password(data: ResetPasswordRequest,
+                   service: PasswordResetService = Depends(get_password_reset_service)):
+    try:
+        service.reset_password(data.email, data.code, data.new_password)
+    except CodeError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except redis.RedisError:
+        raise HTTPException(status_code=503, detail=NOT_AVAILABLE)
+    return MessageOut(message="Password changed, please log in.")
