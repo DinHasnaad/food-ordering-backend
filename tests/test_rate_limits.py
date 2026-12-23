@@ -5,6 +5,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.csrf import make_csrf_token
 from app.main import app
 from app.rate_limiter import RateLimiter
 from app.routers.users import get_token_service, get_user_service, login_limiter, signup_limiter
@@ -25,6 +26,11 @@ def client():
     app.dependency_overrides.clear()
     signup_limiter.reset()
     login_limiter.failures.clear()
+
+
+# NEW (#12): sign up now needs a CSRF token, so these tests send one
+def csrf_header():
+    return {"X-CSRF-Token": make_csrf_token()}
 
 
 def new_customer(number):
@@ -62,8 +68,8 @@ def test_other_addresses_not_limited():
 # Sign up: 3 new accounts per minute from the same address, the 4th gets 429
 def test_fourth_signup_from_same_address_gets_429(client):
     for number in range(3):
-        assert client.post("/api/auth/signup", json=new_customer(number)).status_code == 201
-    response = client.post("/api/auth/signup", json=new_customer(3))
+        assert client.post("/api/auth/signup", json=new_customer(number), headers=csrf_header()).status_code == 201
+    response = client.post("/api/auth/signup", json=new_customer(3), headers=csrf_header())
     assert response.status_code == 429
     assert "wait a minute" in response.json()["detail"]
 

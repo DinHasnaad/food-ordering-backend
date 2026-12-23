@@ -22,6 +22,7 @@ from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.services.token_service import InvalidRefreshTokenError, TokenService
 from app.login_limiter import LoginLimiter   # NEW (#4)
 from app.rate_limiter import RateLimiter     # NEW (#12)
+from app.csrf import make_csrf_token, verify_csrf   # NEW (#12)
 
 # All routes in this file start with /api/auth and appear under "Auth" in /docs
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -50,10 +51,18 @@ def get_token_service(db: Session = Depends(get_db)) -> TokenService:
 # POST /api/auth/signup
 # FastAPI checks the JSON against UserCreate first (bad email or short password = 422 error).
 # response_model=UserOut means the password hash is never sent back.
+# NEW (#12): GET /api/auth/csrf-token -> a new CSRF token for the React app.
+# No login needed (sign up needs one too). See csrf.py for why this blocks CSRF.
+@router.get("/csrf-token")
+def csrf_token():
+    return {"csrf_token": make_csrf_token()}
+
+
 # NEW (#12): the 4th sign-up from the same address within a minute gets 429.
 # request.client.host = the IP address the request came from. (Behind a load balancer
 # on AWS, uvicorn needs --proxy-headers so this is the customer's IP, not the balancer's.)
-@router.post("/signup", response_model=UserOut, status_code=201)
+# NEW (#12): dependencies=[Depends(verify_csrf)] -> no valid X-CSRF-Token header = 403
+@router.post("/signup", response_model=UserOut, status_code=201, dependencies=[Depends(verify_csrf)])
 def signup(data: UserCreate, request: Request, service: UserService = Depends(get_user_service)):
     address = request.client.host if request.client else "unknown"
     if not signup_limiter.allow(address):
@@ -127,6 +136,7 @@ def refresh(data: RefreshRequest, token_service: TokenService = Depends(get_toke
 
 # POST /api/auth/logout
 # Revokes the refresh token in the database. 204 = "done, nothing to send back".
-@router.post("/logout", status_code=204)
+# NEW (#12): needs a CSRF token too (403 without one)
+@router.post("/logout", status_code=204, dependencies=[Depends(verify_csrf)])
 def logout(data: RefreshRequest, token_service: TokenService = Depends(get_token_service)):
     token_service.log_out(data.refresh_token)
