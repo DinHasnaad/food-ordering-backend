@@ -2,7 +2,7 @@
 # Routes only: receive the request, call the service, return the answer.
 # No rules and no SQL in here.
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -21,6 +21,7 @@ from app.security import read_user_id
 from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.services.token_service import InvalidRefreshTokenError, TokenService
 from app.login_limiter import LoginLimiter   # NEW (#4)
+from app.rate_limiter import RateLimiter     # NEW (#12)
 
 # All routes in this file start with /api/auth and appear under "Auth" in /docs
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -29,6 +30,10 @@ router = APIRouter(prefix="/api/auth", tags=["Auth"])
 # NEW (#4): ONE limiter for the whole app, made once when the app starts,
 # so it remembers failed logins across requests.
 login_limiter = LoginLimiter(max_failures=5, window_seconds=60)
+
+# NEW (#12): at most 3 sign-up requests per minute from the same address (IP).
+# Also ONE for the whole app, so it remembers requests across requests.
+signup_limiter = RateLimiter(max_requests=3, window_seconds=60)
 
 
 # Dependency: builds the service for each request.
@@ -45,8 +50,16 @@ def get_token_service(db: Session = Depends(get_db)) -> TokenService:
 # POST /api/auth/signup
 # FastAPI checks the JSON against UserCreate first (bad email or short password = 422 error).
 # response_model=UserOut means the password hash is never sent back.
+# NEW (#12): the 4th sign-up from the same address within a minute gets 429.
+# request.client.host = the IP address the request came from. (Behind a load balancer
+# on AWS, uvicorn needs --proxy-headers so this is the customer's IP, not the balancer's.)
 @router.post("/signup", response_model=UserOut, status_code=201)
-def signup(data: UserCreate, service: UserService = Depends(get_user_service)):
+def signup(data: UserCreate, request: Request, service: UserService = Depends(get_user_service)):
+    address = request.client.host if request.client else "unknown"
+    if not signup_limiter.allow(address):
+        # 429 = "Too Many Requests"
+        raise HTTPException(status_code=429,
+                            detail="Too many sign-ups from this address. Please wait a minute and try again.")
     try:
         return service.sign_up(data)
     except EmailAlreadyUsedError as error:
