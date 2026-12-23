@@ -5,6 +5,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.dependencies import get_current_user           # who is calling (401 if not logged in)
+from app.csrf import verify_csrf                         # NEW (#12): 403 without a CSRF token
 from app.routers.users import get_user_service           # reuse: builds UserService with the real repository
 from app.schemas.user import UserOut, UserUpdate
 from app.services.user_service import UserNotFoundError, UserService
@@ -24,7 +25,8 @@ def view_profile(user: dict = Depends(get_current_user),
 
 # PUT /api/users/me -> save changes to my profile
 # A bad phone or a too-short name gets a 422 from Pydantic before this code runs
-@router.put("/me", response_model=UserOut)
+# NEW (#12): dependencies=[Depends(verify_csrf)] -> no valid X-CSRF-Token header = 403
+@router.put("/me", response_model=UserOut, dependencies=[Depends(verify_csrf)])
 def edit_profile(data: UserUpdate,
                  user: dict = Depends(get_current_user),
                  service: UserService = Depends(get_user_service)):
