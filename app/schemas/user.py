@@ -43,6 +43,29 @@ class UserOut(BaseModel):
     city: str | None = None
     postcode: str | None = None
 
+# NEW (#13): forgot password, step 1: the browser sends only the email
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+# NEW (#13): forgot password, step 2: email + the 6-digit code + the new password
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(pattern=r"^\d{6}$")          # exactly 6 digits
+    new_password: str = Field(min_length=8)
+
+    # Same password rules as sign up: reuse UserCreate's check instead of copying it
+    @field_validator("new_password")
+    @classmethod
+    def password_must_be_strong(cls, value: str) -> str:
+        return UserCreate.password_must_be_strong(value)
+
+
+# NEW (#13): a short message for the page to show
+class MessageOut(BaseModel):
+    message: str
+
+
     # What we SEND BACK after a successful log in
 class Token(BaseModel):
     access_token: str              # the JWT itself

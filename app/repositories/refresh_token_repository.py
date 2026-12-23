@@ -2,7 +2,7 @@
 # The ONLY place that reads or writes the "refresh_tokens" table.
 # Follows the BaseRepository contract (5 methods) and adds get_by_hash.
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.refresh_token import RefreshToken
@@ -32,6 +32,14 @@ class RefreshTokenRepository(BaseRepository):
 
     def delete(self, token: RefreshToken):
         self.db.delete(token)
+        self.db.commit()
+
+    # NEW (#13): log the user out EVERYWHERE (after a password reset).
+    # UPDATE refresh_tokens SET revoked = true WHERE user_id = ? AND revoked = false
+    def revoke_all_for_user(self, user_id: int):
+        self.db.execute(update(RefreshToken)
+                        .where(RefreshToken.user_id == user_id, RefreshToken.revoked.is_(False))
+                        .values(revoked=True))
         self.db.commit()
 
     # SELECT * FROM refresh_tokens WHERE token_hash = ?   (None if not found)

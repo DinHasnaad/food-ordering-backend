@@ -60,6 +60,14 @@ services:
     volumes:
       - mongo-data:/data/db # keeps the documents when the container restarts
 
+  # NEW (#13): Redis, a very fast in-memory key-value store. Holds the forgot-password
+  # codes: each key has an expiry, and Redis deletes it by itself after 10 minutes.
+  redis:
+    image: redis:8.2
+    container_name: snacktrack-redis
+    ports:
+      - "6379:6379" # the FastAPI app (on the laptop) connects to redis://localhost:6379
+
   # NEW: catches every email the app sends (nothing is delivered to a real inbox)
   mailpit:
     image: axllent/mailpit:v1.35.1
