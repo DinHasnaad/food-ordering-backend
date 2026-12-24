@@ -7,6 +7,7 @@ from decimal import Decimal          # exact money maths (no 0.1 + 0.2 = 0.30000
 
 from app.models.cart_item import MAX_QUANTITY, CartItem
 from app.models.restaurant import is_live      # NEW (#44)
+from app.models.menu_item import is_live_dish  # NEW (#45)
 from app.opening_hours import open_status, uk_now
 from app.schemas.cart import CartAdd, CartLineOut, CartOut
 
@@ -78,7 +79,8 @@ class CartService:
     def add_item(self, user_id: int, data: CartAdd) -> CartOut:
         # Rule 1: the dish must exist
         dish = self.restaurant_repo.get_menu_item(data.menu_item_id)
-        if dish is None:
+        # CHANGED (#45): a dish that isn't approved (pending, rejected, removed) counts as "not found"
+        if dish is None or not is_live_dish(dish):
             raise CartNotFoundError("Dish not found")
 
         # Rule 2: the dish must be available and its restaurant open right now

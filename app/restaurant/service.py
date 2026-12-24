@@ -1,10 +1,11 @@
-# restaurant/service.py (#44)
-# The RULES for restaurant owners managing THEIR OWN restaurants.
+# restaurant/service.py (#44, #45)
+# The RULES for restaurant owners managing THEIR OWN restaurants (Rules 1-6) and their dishes (Rules 7-12).
 # It is GIVEN the restaurant repository and the postcode client (fakes in the tests).
 
+from app.models.menu_item import MenuItem      # NEW (#45)
 from app.models.restaurant import PENDING, REJECTED, REMOVED, Restaurant
 from app.postcode_client import PostcodeNotFoundError, PostcodeServiceDownError
-from app.restaurant.schemas import RestaurantIn
+from app.restaurant.schemas import DishIn, RestaurantIn
 
 
 class NotYourRestaurantError(Exception):     # another owner's restaurant -> 403
@@ -20,6 +21,10 @@ class BadPostcodeError(Exception):           # postcode not found -> 400
 
 
 class PostcodeLookupDownError(Exception):    # postcodes.io not answering -> 503
+    pass
+
+
+class DishNotFoundError(Exception):          # NEW (#45): no such dish in this restaurant (or removed) -> 404
     pass
 
 
@@ -92,3 +97,66 @@ class OwnerService:
         self.restaurant_repo.update(restaurant)
 
 
+
+    # ---------- NEW (#45): dishes ----------
+
+    # Rule 7: an owner only sees and changes the dishes of THEIR OWN restaurant
+    #         (the same check as Rule 4: missing -> 404, someone else's -> 403).
+    #         The owner sees every status except removed, so they can see what is still pending.
+    def my_dishes(self, owner_id: int, restaurant_id: int):
+        self._own(owner_id, restaurant_id)
+        return self.restaurant_repo.list_owner_dishes(restaurant_id)
+
+    # Rule 8: a NEW dish always starts as "pending" (customers can't see it or order it yet).
+    #         Dishes can be added while the restaurant itself is still pending, so the admin
+    #         can check the restaurant together with its menu.
+    def add_dish(self, owner_id: int, restaurant_id: int, data: DishIn) -> MenuItem:
+        self._own(owner_id, restaurant_id)
+        dish = MenuItem(restaurant_id=restaurant_id, status=PENDING)   # never live without an admin
+        self._fill(dish, data)
+        return self.restaurant_repo.add_dish(dish)
+
+    # Copies what the owner sent onto the dish (used by add and edit)
+    def _fill(self, dish: MenuItem, data: DishIn):
+        dish.name = data.name.strip()
+        dish.description = data.description
+        dish.section = data.section
+        dish.price = data.price
+        dish.diet_type = data.diet_type
+        dish.halal_status = data.halal_status
+        dish.prep_minutes = data.prep_minutes
+        dish.is_available = data.is_available
+        # the ticked names -> Allergen rows; SQLAlchemy then fills the menu_item_allergens link table
+        dish.allergens = list(self.restaurant_repo.get_allergens(data.allergens))
+
+    # Rule 9: the dish must exist, belong to THIS restaurant and not be removed (else 404),
+    #         and the restaurant must be the owner's (Rule 7)
+    def _own_dish(self, owner_id: int, restaurant_id: int, dish_id: int) -> MenuItem:
+        self._own(owner_id, restaurant_id)
+        dish = next((d for d in self.restaurant_repo.list_owner_dishes(restaurant_id) if d.id == dish_id), None)
+        if dish is None:
+            raise DishNotFoundError("Dish not found")
+        return dish
+
+    # Rule 10: ANY change (name, price, allergens...) sends the dish back to "pending",
+    #          so a wrong price or a missing allergen can't go live without the admin checking.
+    #          The old rejection reason is cleared. Sizes (if the dish has any) are not touched.
+    def edit_dish(self, owner_id: int, restaurant_id: int, dish_id: int, data: DishIn) -> MenuItem:
+        dish = self._own_dish(owner_id, restaurant_id, dish_id)
+        self._fill(dish, data)
+        dish.status = PENDING
+        dish.rejection_reason = None
+        return self.restaurant_repo.update_dish(dish)
+
+    # Rule 11: "Sold out" / "back in stock" does NOT need the admin (status stays the same),
+    #          because the kitchen must be able to switch it straight away.
+    def set_availability(self, owner_id: int, restaurant_id: int, dish_id: int, is_available: bool) -> MenuItem:
+        dish = self._own_dish(owner_id, restaurant_id, dish_id)
+        dish.is_available = is_available
+        return self.restaurant_repo.update_dish(dish)
+
+    # Rule 12: "remove" = status "removed", NOT a real DELETE: old orders still point to the dish.
+    def remove_dish(self, owner_id: int, restaurant_id: int, dish_id: int):
+        dish = self._own_dish(owner_id, restaurant_id, dish_id)
+        dish.status = REMOVED
+        self.restaurant_repo.update_dish(dish)

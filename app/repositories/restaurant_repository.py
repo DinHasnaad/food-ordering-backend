@@ -6,6 +6,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload   # NEW (#53, #55): selectinload
 
+from app.models.allergen import Allergen          # NEW (#45): the owner ticks allergens by name
 from app.models.menu_item import MenuItem
 from app.models.restaurant import APPROVED, REMOVED, Restaurant
 from app.repositories.base import BaseRepository
@@ -35,11 +36,12 @@ class RestaurantRepository(BaseRepository):
 
     # EXTRA (#72): the longest prep time of each restaurant's AVAILABLE dishes, in ONE query:
     # SELECT restaurant_id, MAX(prep_minutes) FROM menu_items
-    # WHERE is_available GROUP BY restaurant_id
+    # WHERE is_available AND status = 'approved' GROUP BY restaurant_id
+    # CHANGED (#45): approved dishes only (a pending dish isn't on the menu yet)
     # Returns a dict, e.g. {1: 8, 2: 1, 4: 6}
     def longest_prep_by_restaurant(self) -> dict[int, int]:
         query = (select(MenuItem.restaurant_id, func.max(MenuItem.prep_minutes))
-                 .where(MenuItem.is_available)
+                 .where(MenuItem.is_available, MenuItem.status == APPROVED)
                  .group_by(MenuItem.restaurant_id))
         return {restaurant_id: longest for restaurant_id, longest in self.db.execute(query).all()}
 
@@ -62,19 +64,53 @@ class RestaurantRepository(BaseRepository):
         self.db.commit()
 
     # EXTRA method for restaurants only:
-    # SELECT * FROM menu_items WHERE restaurant_id = ? ORDER BY id
+    # SELECT * FROM menu_items WHERE restaurant_id = ? AND status = 'approved' ORDER BY id
     # Returns every dish of one restaurant, including unavailable ones.
+    # CHANGED (#45): approved dishes only. This feeds the customers' menu page and the
+    # assistant, so a pending, rejected or removed dish never shows up there.
     # NEW (#53, #55): selectinload loads ALL the dishes' sizes in ONE extra query
     # and ALL their allergens in ONE more, instead of one query per dish
     # (that slow "one query per row" problem is called N+1).
     def get_menu_items(self, restaurant_id: int):
         query = (
             select(MenuItem)
-            .where(MenuItem.restaurant_id == restaurant_id)
+            .where(MenuItem.restaurant_id == restaurant_id, MenuItem.status == APPROVED)
             .options(selectinload(MenuItem.sizes), selectinload(MenuItem.allergens))
             .order_by(MenuItem.id)
         )
         return self.db.scalars(query).all()
+
+    # NEW (#45): the OWNER's view of one restaurant's dishes: every status except removed,
+    # so the owner can see which ones are still pending or were rejected (and why).
+    # SELECT * FROM menu_items WHERE restaurant_id = ? AND status <> 'removed' ORDER BY id
+    def list_owner_dishes(self, restaurant_id: int):
+        query = (
+            select(MenuItem)
+            .where(MenuItem.restaurant_id == restaurant_id, MenuItem.status != REMOVED)
+            .options(selectinload(MenuItem.allergens))
+            .order_by(MenuItem.id)
+        )
+        return self.db.scalars(query).all()
+
+    # NEW (#45): the Allergen rows for the names the owner ticked, e.g. ["milk", "eggs"]
+    # SELECT * FROM allergens WHERE name IN ('milk', 'eggs')
+    def get_allergens(self, names):
+        if not names:
+            return []
+        return self.db.scalars(select(Allergen).where(Allergen.name.in_(names))).all()
+
+    # NEW (#45): INSERT a new dish
+    def add_dish(self, dish: MenuItem):
+        self.db.add(dish)
+        self.db.commit()
+        self.db.refresh(dish)
+        return dish
+
+    # NEW (#45): save changes to a dish that already exists
+    def update_dish(self, dish: MenuItem):
+        self.db.commit()
+        self.db.refresh(dish)
+        return dish
 
     # NEW (#15): ONE dish with its sizes, for the cart. None if not found.
     def get_menu_item(self, menu_item_id: int):
@@ -87,13 +123,14 @@ class RestaurantRepository(BaseRepository):
 
     # EXTRA (#42): the available dishes of the given restaurants, quickest first, in ONE query:
     # SELECT * FROM menu_items WHERE restaurant_id IN (...) AND is_available
-    # ORDER BY prep_minutes, price, id
+    # AND status = 'approved' ORDER BY prep_minutes, price, id   (CHANGED #45: approved only)
     # (no ": list[int]" type hint here: inside this class "list" means the list() method above)
     def quickest_dishes(self, restaurant_ids):
         if not restaurant_ids:
             return []          # "IN ()" with nothing in it: no need to ask the database
         query = (select(MenuItem)
-                 .where(MenuItem.restaurant_id.in_(restaurant_ids), MenuItem.is_available)
+                 .where(MenuItem.restaurant_id.in_(restaurant_ids), MenuItem.is_available,
+                        MenuItem.status == APPROVED)
                  .order_by(MenuItem.prep_minutes, MenuItem.price, MenuItem.id))
         return self.db.scalars(query).all()
 
@@ -104,7 +141,7 @@ class RestaurantRepository(BaseRepository):
     # Both WHERE clauses can use the GIN indexes. Two small queries:
     #   1. SELECT id FROM restaurants WHERE search_vector @@ query
     #   2. SELECT restaurant_id, name FROM menu_items
-    #      WHERE is_available AND search_vector @@ query
+    #      WHERE is_available AND status = 'approved' AND search_vector @@ query   (CHANGED #45)
     def search(self, words: str) -> dict:
         query = func.websearch_to_tsquery("english", words)
         matches = {}       # e.g. {1: ["Chicken Shawarma Wrap"], 4: []}
@@ -114,7 +151,8 @@ class RestaurantRepository(BaseRepository):
             matches.setdefault(restaurant_id, [])
         # 2. dishes whose name or description match (available ones only)
         dish_query = (select(MenuItem.restaurant_id, MenuItem.name)
-                      .where(MenuItem.is_available, MenuItem.search_vector.op("@@")(query))
+                      .where(MenuItem.is_available, MenuItem.status == APPROVED,
+                             MenuItem.search_vector.op("@@")(query))
                       .order_by(MenuItem.name))
         for restaurant_id, dish_name in self.db.execute(dish_query).all():
             matches.setdefault(restaurant_id, []).append(dish_name)
