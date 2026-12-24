@@ -23,6 +23,9 @@ class MenuItem(Base):
     section = Column(String(20), nullable=False)               # "Starters", "Mains", "Desserts" or "Drinks"
     price = Column(Numeric(6, 2), nullable=False)              # pounds, e.g. 5.49 (Numeric = exact money)
     photo_url = Column(String(500), nullable=True)             # empty = show a placeholder
+    # NEW (#46): the dish's picture = one emoji the owner picks from DISH_EMOJIS (below),
+    # so every menu keeps the SnackTrack emoji look. Empty = the page guesses one from the name.
+    emoji = Column(String(8), nullable=True)
     diet_type = Column(String(12), nullable=False)             # "vegetarian", "vegan" or "non_veg"
     halal_status = Column(String(14), nullable=False)          # "halal", "non_halal" or "not_applicable"
     prep_minutes = Column(Integer, nullable=False)             # SnackTrack rule: 10 or less (feeds the countdown)
@@ -67,3 +70,7 @@ def is_live_dish(dish) -> bool:
 SECTIONS = ("Starters", "Mains", "Desserts", "Drinks")
 DIET_TYPES = ("vegetarian", "vegan", "non_veg")
 HALAL_STATUSES = ("halal", "non_halal", "not_applicable")
+# NEW (#46): the food emojis an owner can pick for a dish (the dish form shows these)
+DISH_EMOJIS = ("🥟", "🍢", "🌯", "🥙", "🌮", "🍔", "🍕", "🌭", "🥪", "🍗", "🍖", "🍛", "🍜", "🍝",
+               "🍚", "🍱", "🍣", "🍤", "🥗", "🥔", "🍟", "🧆", "🥘", "🫓", "🥐", "🥯", "🧇", "🥞",
+               "🍰", "🧁", "🍩", "🍪", "🍫", "🍦", "🍨", "🥭", "🍉", "🍓", "🥤", "🧋", "🥛", "☕")

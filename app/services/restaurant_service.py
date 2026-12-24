@@ -15,6 +15,7 @@ from app.schemas.restaurant import MenuItemOut, MenuSection, RestaurantCard, Res
 from app.schemas.restaurant import SearchResult   # NEW (#36)
 from app.schemas.restaurant import ReadyFastDish  # NEW (#42)
 from app.schemas.restaurant import LatestReview   # NEW (menu header)
+from app.photo_storage import restaurant_photo_url   # NEW (#46): owner's photo from S3 (or None)
 
 MIN_SEARCH_LENGTH = 2    # NEW (#36): shorter words are ignored ("a" would match nothing useful)
 READY_FAST_COUNT = 5     # NEW (#42): how many dishes the "Ready fast near you" row shows
@@ -151,7 +152,7 @@ class RestaurantService:
             rating_average=average,     # NEW (#38)
             rating_count=count,         # NEW (#38)
             description=restaurant.description,     # NEW (menu header)
-            photo_url=restaurant.photo_url,         # NEW (menu header)
+            photo_url=restaurant_photo_url(restaurant),   # CHANGED (#46): pre-signed S3 link
             distance_miles=distance,                # NEW Rule 14
             latest_review=latest,                   # NEW Rule 15
         )
@@ -189,7 +190,7 @@ class RestaurantService:
                     name=restaurant.name,
                     cuisine=restaurant.cuisine,
                     description=restaurant.description,
-                    photo_url=restaurant.photo_url,
+                    photo_url=restaurant_photo_url(restaurant),   # CHANGED (#46): pre-signed S3 link
                     delivery_fee=float(restaurant.delivery_fee),
                     is_open=is_open,
                     open_label=open_label,
@@ -255,7 +256,8 @@ class RestaurantService:
                 id=dish.id, name=dish.name, section=dish.section, price=float(dish.price),
                 prep_minutes=dish.prep_minutes, diet_type=dish.diet_type,
                 halal_status=dish.halal_status, restaurant_id=dish.restaurant_id,
-                restaurant_name=names[dish.restaurant_id]))
+                restaurant_name=names[dish.restaurant_id],
+                emoji=getattr(dish, "emoji", None)))   # NEW (#46); getattr: older test stand-ins
             if len(dishes) == count:
                 break
         return dishes
