@@ -6,6 +6,8 @@ from sqlalchemy.dialects.postgresql import TSVECTOR   # NEW (#36): PostgreSQL's 
 from sqlalchemy.orm import relationship   # NEW (#53, #55): lets Python follow links to other tables
 
 from app.models.allergen import menu_item_allergens   # NEW (#55): the link table
+# NEW (#45): dishes use the SAME 4 statuses as restaurants (pending, approved, rejected, removed)
+from app.models.restaurant import APPROVED
 
 from app.database import Base
 
@@ -25,6 +27,11 @@ class MenuItem(Base):
     halal_status = Column(String(14), nullable=False)          # "halal", "non_halal" or "not_applicable"
     prep_minutes = Column(Integer, nullable=False)             # SnackTrack rule: 10 or less (feeds the countdown)
     is_available = Column(Boolean, nullable=False, server_default="true")   # False = greyed out
+    # NEW (#45): pending / approved / rejected / removed (see app/models/restaurant.py).
+    # server_default "approved" = every dish that already exists (the sample menus) stays live.
+    status = Column(String(10), nullable=False, server_default=APPROVED, index=True)
+    # NEW (#45): why the admin said no (empty unless status is "rejected")
+    rejection_reason = Column(String(255), nullable=True)
 
     # NEW (#53): dish.sizes = a list of this dish's MenuItemSize rows, cheapest first.
     # relationship() is NOT a column: SQLAlchemy fills it by following menu_item_sizes.menu_item_id.
@@ -42,6 +49,18 @@ class MenuItem(Base):
     __table_args__ = (
         Index("ix_menu_items_search_vector", "search_vector", postgresql_using="gin"),
     )
+
+    # NEW (#45): a dish made in Python code (sample data, the tests) is "approved" unless it
+    # says otherwise. The owner service ALWAYS says status="pending" itself.
+    def __init__(self, **kwargs):
+        kwargs.setdefault("status", APPROVED)
+        super().__init__(**kwargs)
+
+
+# NEW (#45): may customers see (and order) this dish? Only when it is approved.
+# getattr(..., APPROVED): older tests use simple stand-in dishes without a status.
+def is_live_dish(dish) -> bool:
+    return getattr(dish, "status", APPROVED) == APPROVED
 
 
 # The only values allowed in the text columns above

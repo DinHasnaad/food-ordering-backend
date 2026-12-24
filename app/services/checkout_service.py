@@ -15,6 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.order import Order, OrderItem, order_number
 from app.models.payment import Payment
+from app.models.menu_item import is_live_dish  # NEW (#45)
 from app.delivery_time import BUFFER_MINUTES, PICKUP_MINUTES, delivery_minutes, travel_minutes
 from app.distance import miles_between
 from app.opening_hours import open_status, uk_now
@@ -105,6 +106,10 @@ class CheckoutService:
 
         # Rule 3: every dish must still be available
         for line in lines:
+            # NEW (#45): the owner may have changed or removed the dish since it went in the cart
+            # (a changed dish is "pending" again until the admin approves it)
+            if not is_live_dish(line.menu_item):
+                raise CheckoutError(f"Sorry, {line.menu_item.name} is no longer on the menu. Please remove it from your cart.")
             if not line.menu_item.is_available:
                 raise CheckoutError(f"Sorry, {line.menu_item.name} is sold out. Please remove it from your cart.")
         return lines, restaurant
