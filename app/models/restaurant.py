@@ -8,6 +8,21 @@ from sqlalchemy.dialects.postgresql import TSVECTOR   # NEW (#36): PostgreSQL's 
 
 from app.database import Base
 
+# NEW (#44): the life of a restaurant on SnackTrack
+#   pending  = an owner added or changed it; waiting for an admin (customers can't see it)
+#   approved = live: customers can see it and order
+#   rejected = the admin said no, with a reason the owner can see
+#   removed  = the owner took it off SnackTrack (kept in the table, because old orders point to it)
+PENDING, APPROVED, REJECTED, REMOVED = "pending", "approved", "rejected", "removed"
+RESTAURANT_STATUSES = (PENDING, APPROVED, REJECTED, REMOVED)
+
+
+# NEW (#44): may customers see this restaurant? Only when it is approved.
+# getattr(..., APPROVED): the older tests use simple stand-in objects without a status,
+# and those count as live, like every restaurant that existed before #44.
+def is_live(restaurant) -> bool:
+    return getattr(restaurant, "status", APPROVED) == APPROVED
+
 
 class Restaurant(Base):
     __tablename__ = "restaurants"
@@ -29,6 +44,10 @@ class Restaurant(Base):
     # Who owns it (Epic 4). Empty for our sample restaurants.
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # NEW (#44): see the statuses at the top of this file. server_default "approved" = every
+    # restaurant that already exists (our sample data) stays live after the migration.
+    status = Column(String(10), nullable=False, server_default=APPROVED, index=True)
+    rejection_reason = Column(String(255), nullable=True)   # only when status is "rejected"
 
     # NEW (#36): the search words of this restaurant, worked out BY POSTGRESQL.
     # to_tsvector('english', ...) splits name + cuisine + description into words and
@@ -45,3 +64,10 @@ class Restaurant(Base):
     __table_args__ = (
         Index("ix_restaurants_search_vector", "search_vector", postgresql_using="gin"),
     )
+
+    # NEW (#44): a Restaurant made in Python code (sample data, the tests) is "approved"
+    # unless it says otherwise. The owner service ALWAYS says status="pending" itself,
+    # so an owner's restaurant can never go live without an admin.
+    def __init__(self, **kwargs):
+        kwargs.setdefault("status", APPROVED)
+        super().__init__(**kwargs)

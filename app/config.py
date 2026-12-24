@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     # NEW (#13): Redis (docker compose: localhost:6379), where forgot-password codes are kept.
     # The "/0" at the end = database number 0 (Redis has 16 small numbered databases).
     redis_url: str = "redis://localhost:6379/0"
+    # NEW (#44): the ONE admin account, made by a data migration (admins can never sign up).
+    # The password lives only in .env; empty = the migration makes no admin.
+    admin_email: str = "admin@snacktrack.test"
+    admin_password: str = ""
     # NEW (RAG): the vector database for the assistant's knowledge (pgvector in Docker,
     # knowledge-db in docker-compose.yml). Port 5433, so it never clashes with the main
     # PostgreSQL on 5432. It holds no customer data, only chunks of the policy documents.

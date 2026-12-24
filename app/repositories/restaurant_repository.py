@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload   # NEW (#53, #55): selectinload
 
 from app.models.menu_item import MenuItem
-from app.models.restaurant import Restaurant
+from app.models.restaurant import APPROVED, REMOVED, Restaurant
 from app.repositories.base import BaseRepository
 
 
@@ -20,9 +20,18 @@ class RestaurantRepository(BaseRepository):
     def get_by_id(self, item_id: int):
         return self.db.get(Restaurant, item_id)
 
-    # SELECT * FROM restaurants
+    # SELECT * FROM restaurants WHERE status = 'approved'
+    # CHANGED (#44): only LIVE restaurants. This list feeds everything customers see
+    # (Home page, search, "Ready fast", the assistant), so pending ones never show up.
     def list(self):
-        return self.db.scalars(select(Restaurant)).all()
+        return self.db.scalars(select(Restaurant).where(Restaurant.status == APPROVED)).all()
+
+    # NEW (#44): one owner's restaurants (any status except removed), newest first
+    # SELECT * FROM restaurants WHERE owner_id = ? AND status <> 'removed' ORDER BY id DESC
+    def list_by_owner(self, owner_id: int):
+        return self.db.scalars(select(Restaurant)
+                               .where(Restaurant.owner_id == owner_id, Restaurant.status != REMOVED)
+                               .order_by(Restaurant.id.desc())).all()
 
     # EXTRA (#72): the longest prep time of each restaurant's AVAILABLE dishes, in ONE query:
     # SELECT restaurant_id, MAX(prep_minutes) FROM menu_items

@@ -83,6 +83,20 @@ def signup(data: UserCreate, request: Request, service: UserService = Depends(ge
         # Turn the service's error into a 400 response the frontend can show
         raise HTTPException(status_code=400, detail=str(error))
 
+# NEW (#44): POST /api/auth/partner-signup -> "Become a partner": the same form and rules
+# as sign up, but the account is a restaurant_owner. Same CSRF check and the SAME
+# 3-per-minute limit (one shared count), so this door can't be used to get round it.
+@router.post("/partner-signup", response_model=UserOut, status_code=201, dependencies=[Depends(verify_csrf)])
+def partner_signup(data: UserCreate, request: Request, service: UserService = Depends(get_user_service)):
+    address = request.client.host if request.client else "unknown"
+    if not signup_limiter.allow(address):
+        raise HTTPException(status_code=429,
+                            detail="Too many sign-ups from this address. Please wait a minute and try again.")
+    try:
+        return service.sign_up(data, role="restaurant_owner")
+    except EmailAlreadyUsedError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
 # POST /api/auth/login
 # OAuth2PasswordRequestForm expects form fields called "username" and "password".
 # We put the EMAIL in "username" (that's the OAuth2 standard name, we can't rename it).
