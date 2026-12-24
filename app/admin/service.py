@@ -21,7 +21,8 @@ class AdminService:
 
     # Rule 1: the admin sees EVERYTHING that is pending (restaurants and dishes), oldest first
     def pending(self) -> PendingOut:
-        restaurants = [PendingRestaurantOut.model_validate(r)
+        # CHANGED (#46): .of() adds a fresh photo link, so the admin sees the photo before approving
+        restaurants = [PendingRestaurantOut.of(r)
                        for r in self.restaurant_repo.list_pending_restaurants()]
         # each row is (dish, restaurant name): the owner's view of the dish + the name = one PendingDishOut
         dishes = [PendingDishOut(**OwnerDishOut.model_validate(dish).model_dump(), restaurant_name=name)

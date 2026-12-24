@@ -1,9 +1,11 @@
-# restaurant/service.py (#44, #45)
-# The RULES for restaurant owners managing THEIR OWN restaurants (Rules 1-6) and their dishes (Rules 7-12).
-# It is GIVEN the restaurant repository and the postcode client (fakes in the tests).
+# restaurant/service.py (#44, #45, #46)
+# The RULES for restaurant owners managing THEIR OWN restaurants (Rules 1-6), their dishes (Rules 7-12)
+# and the restaurant photo (Rules 13-14).
+# It is GIVEN the restaurant repository, the postcode client and the photo storage (fakes in the tests).
 
 from app.models.menu_item import MenuItem      # NEW (#45)
 from app.models.restaurant import PENDING, REJECTED, REMOVED, Restaurant
+from app.photo_storage import PhotoStorageError
 from app.postcode_client import PostcodeNotFoundError, PostcodeServiceDownError
 from app.restaurant.schemas import DishIn, RestaurantIn
 
@@ -28,10 +30,20 @@ class DishNotFoundError(Exception):          # NEW (#45): no such dish in this r
     pass
 
 
+class PhotosOffError(Exception):             # NEW (#46): no S3 bucket set in .env -> 503
+    pass
+
+
+class BadPhotoError(Exception):              # NEW (#46): a key that isn't this restaurant's, or not uploaded -> 400
+    pass
+
+
 class OwnerService:
-    def __init__(self, restaurant_repo, postcode_client):
+    # NEW (#46): photo_storage = PhotoStorage (S3), or None when photos are turned off
+    def __init__(self, restaurant_repo, postcode_client, photo_storage=None):
         self.restaurant_repo = restaurant_repo
         self.postcode_client = postcode_client
+        self.photo_storage = photo_storage
 
     # Rule 1: an owner only ever sees THEIR OWN restaurants (never removed ones)
     def my_restaurants(self, owner_id: int):
@@ -126,6 +138,7 @@ class OwnerService:
         dish.halal_status = data.halal_status
         dish.prep_minutes = data.prep_minutes
         dish.is_available = data.is_available
+        dish.emoji = data.emoji          # NEW (#46): None = the page guesses one from the name
         # the ticked names -> Allergen rows; SQLAlchemy then fills the menu_item_allergens link table
         dish.allergens = list(self.restaurant_repo.get_allergens(data.allergens))
 
@@ -160,3 +173,35 @@ class OwnerService:
         dish = self._own_dish(owner_id, restaurant_id, dish_id)
         dish.status = REMOVED
         self.restaurant_repo.update_dish(dish)
+
+    # ---------- NEW (#46): the restaurant photo ----------
+
+    def _storage(self):
+        if self.photo_storage is None:
+            raise PhotosOffError("Photo uploads are not set up yet")
+        return self.photo_storage
+
+    # Rule 13: only the owner (Rule 4) gets an upload link for THEIR restaurant: a pre-signed S3
+    #          POST that works for 5 minutes, for ONE new key, JPG or PNG, 5 MB at most.
+    #          S3 itself checks the type and size, so the browser can't get round it.
+    def photo_upload(self, owner_id: int, restaurant_id: int, content_type: str) -> dict:
+        self._own(owner_id, restaurant_id)
+        storage = self._storage()
+        key = storage.new_key(restaurant_id, content_type)
+        form = storage.upload_form(key, content_type)          # PhotoStorageError -> 503
+        return {"url": form["url"], "fields": form["fields"], "key": key}
+
+    # Rule 14: after the upload, the owner sends the key back. It must be one of THIS restaurant's
+    #          keys and really be in S3. A new photo sends the restaurant back to "pending",
+    #          so the admin sees it before customers do (Rule 5 again).
+    def save_photo(self, owner_id: int, restaurant_id: int, key: str) -> Restaurant:
+        restaurant = self._own(owner_id, restaurant_id)
+        storage = self._storage()
+        if not key.startswith(f"restaurants/{restaurant_id}/"):
+            raise BadPhotoError("That photo is not for this restaurant")
+        if not storage.exists(key):                             # PhotoStorageError -> 503
+            raise BadPhotoError("The photo didn't finish uploading. Please try again.")
+        restaurant.photo_key = key
+        restaurant.status = PENDING
+        restaurant.rejection_reason = None
+        return self.restaurant_repo.update(restaurant)

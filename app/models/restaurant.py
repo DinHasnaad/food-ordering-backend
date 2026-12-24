@@ -43,6 +43,9 @@ class Restaurant(Base):
     photo_url = Column(String(500), nullable=True)             # empty = show a placeholder
     # Who owns it (Epic 4). Empty for our sample restaurants.
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    # NEW (#46): WHERE the owner's photo is in the private S3 bucket, e.g. "restaurants/12/3f9a...jpg".
+    # Only this key is saved, never the photo. Pages get a short-lived link made from it.
+    photo_key = Column(String(300), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     # NEW (#44): see the statuses at the top of this file. server_default "approved" = every
     # restaurant that already exists (our sample data) stays live after the migration.

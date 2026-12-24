@@ -37,6 +37,7 @@ class MenuItemOut(BaseModel):
     halal_status: str          # halal, non_halal or not_applicable
     prep_minutes: int          # how long the kitchen needs (feeds the countdown later)
     is_available: bool         # False = shown greyed out, cannot be added to the cart
+    emoji: str | None = None   # NEW (#46): the owner's chosen emoji; None = the page guesses one
     sizes: list[SizeOut] = []           # NEW (#53): [] = one size only, use "price"
     allergens: list[AllergenOut] = []   # NEW (#55): [] = no allergens
 
@@ -118,3 +119,4 @@ class ReadyFastDish(BaseModel):
     halal_status: str
     restaurant_id: int         # the tile links to this restaurant's menu
     restaurant_name: str
+    emoji: str | None = None   # NEW (#46): the owner's chosen emoji; None = the page guesses one

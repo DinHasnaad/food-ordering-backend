@@ -1,6 +1,7 @@
 # restaurant/router.py (#44, #45)
 # The restaurant owner's own restaurants: /api/owner/restaurants
 # NEW (#45): and their dishes: /api/owner/restaurants/{restaurant_id}/dishes
+# NEW (#46): and the restaurant photo: /api/owner/restaurants/{restaurant_id}/photo...
 # require_role("restaurant_owner") -> a customer or admin gets 403 before any of this runs.
 # Every route that changes data also needs the CSRF token (#12).
 
@@ -10,12 +11,15 @@ from sqlalchemy.orm import Session
 from app.csrf import verify_csrf
 from app.database import get_db
 from app.dependencies import require_role
+from app.photo_storage import PhotoStorageError, get_photo_storage   # NEW (#46)
 from app.postcode_client import PostcodeClient
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.routers.location import postcode_breaker      # the SAME circuit breaker as the postcode search
 from app.restaurant.schemas import AvailabilityIn, DishIn, OwnerDishOut, OwnerRestaurantOut, RestaurantIn
-from app.restaurant.service import (BadPostcodeError, DishNotFoundError, NotYourRestaurantError,
-                                    OwnerRestaurantNotFoundError, OwnerService, PostcodeLookupDownError)
+from app.restaurant.schemas import PhotoSaveIn, PhotoUploadIn, PhotoUploadOut      # NEW (#46)
+from app.restaurant.service import (BadPhotoError, BadPostcodeError, DishNotFoundError, NotYourRestaurantError,
+                                    OwnerRestaurantNotFoundError, OwnerService, PhotosOffError,
+                                    PostcodeLookupDownError)
 
 router = APIRouter(prefix="/api/owner", tags=["Restaurant owner"])
 
@@ -23,7 +27,8 @@ owner_only = require_role("restaurant_owner")
 
 
 def get_owner_service(db: Session = Depends(get_db)) -> OwnerService:
-    return OwnerService(RestaurantRepository(db), PostcodeClient(postcode_breaker))
+    # CHANGED (#46): + the S3 photo storage (None when S3_PHOTOS_BUCKET is empty in .env)
+    return OwnerService(RestaurantRepository(db), PostcodeClient(postcode_breaker), get_photo_storage())
 
 
 # Turns the service's errors into HTTP answers (shared by the routes below)
@@ -32,19 +37,22 @@ def to_http_error(error: Exception) -> HTTPException:
         return HTTPException(status_code=403, detail=str(error))
     if isinstance(error, (OwnerRestaurantNotFoundError, DishNotFoundError)):   # CHANGED (#45)
         return HTTPException(status_code=404, detail=str(error))
-    if isinstance(error, BadPostcodeError):
+    if isinstance(error, (BadPostcodeError, BadPhotoError)):     # CHANGED (#46): + BadPhotoError
         return HTTPException(status_code=400, detail=str(error))
-    return HTTPException(status_code=503, detail=str(error))      # PostcodeLookupDownError
+    # PostcodeLookupDownError, PhotosOffError, PhotoStorageError
+    return HTTPException(status_code=503, detail=str(error))
 
 
 OWNER_ERRORS = (NotYourRestaurantError, OwnerRestaurantNotFoundError, BadPostcodeError, PostcodeLookupDownError,
-                DishNotFoundError)      # NEW (#45)
+                DishNotFoundError,      # NEW (#45)
+                PhotosOffError, BadPhotoError, PhotoStorageError)   # NEW (#46)
 
 
 # GET /api/owner/restaurants -> my restaurants with their status
 @router.get("/restaurants", response_model=list[OwnerRestaurantOut])
 def my_restaurants(user: dict = Depends(owner_only), service: OwnerService = Depends(get_owner_service)):
-    return service.my_restaurants(user["id"])
+    # CHANGED (#46): .of() adds a fresh photo link to each restaurant
+    return [OwnerRestaurantOut.of(r) for r in service.my_restaurants(user["id"])]
 
 
 # POST /api/owner/restaurants -> add a restaurant (starts as "pending")
@@ -53,7 +61,7 @@ def my_restaurants(user: dict = Depends(owner_only), service: OwnerService = Dep
 def add_restaurant(data: RestaurantIn, user: dict = Depends(owner_only),
                    service: OwnerService = Depends(get_owner_service)):
     try:
-        return service.add_restaurant(user["id"], data)
+        return OwnerRestaurantOut.of(service.add_restaurant(user["id"], data))
     except OWNER_ERRORS as error:
         raise to_http_error(error)
 
@@ -64,7 +72,7 @@ def add_restaurant(data: RestaurantIn, user: dict = Depends(owner_only),
 def edit_restaurant(restaurant_id: int, data: RestaurantIn, user: dict = Depends(owner_only),
                     service: OwnerService = Depends(get_owner_service)):
     try:
-        return service.edit_restaurant(user["id"], restaurant_id, data)
+        return OwnerRestaurantOut.of(service.edit_restaurant(user["id"], restaurant_id, data))
     except OWNER_ERRORS as error:
         raise to_http_error(error)
 
@@ -132,5 +140,31 @@ def remove_dish(restaurant_id: int, dish_id: int, user: dict = Depends(owner_onl
                 service: OwnerService = Depends(get_owner_service)):
     try:
         service.remove_dish(user["id"], restaurant_id, dish_id)
+    except OWNER_ERRORS as error:
+        raise to_http_error(error)
+
+
+# ---------- NEW (#46): the restaurant photo (2 steps) ----------
+
+# Step 1: POST /api/owner/restaurants/{id}/photo-upload  {"content_type": "image/png", "size_bytes": 81234}
+# -> a pre-signed S3 upload (url + fields + key). The browser then sends the file STRAIGHT to S3.
+@router.post("/restaurants/{restaurant_id}/photo-upload", response_model=PhotoUploadOut,
+             dependencies=[Depends(verify_csrf)])
+def photo_upload(restaurant_id: int, data: PhotoUploadIn, user: dict = Depends(owner_only),
+                 service: OwnerService = Depends(get_owner_service)):
+    try:
+        return service.photo_upload(user["id"], restaurant_id, data.content_type)
+    except OWNER_ERRORS as error:
+        raise to_http_error(error)
+
+
+# Step 2: PUT /api/owner/restaurants/{id}/photo  {"key": "restaurants/12/3f9a...jpg"}
+# -> "the upload worked, use this photo". The restaurant goes back to "pending" for the admin.
+@router.put("/restaurants/{restaurant_id}/photo", response_model=OwnerRestaurantOut,
+            dependencies=[Depends(verify_csrf)])
+def save_photo(restaurant_id: int, data: PhotoSaveIn, user: dict = Depends(owner_only),
+               service: OwnerService = Depends(get_owner_service)):
+    try:
+        return OwnerRestaurantOut.of(service.save_photo(user["id"], restaurant_id, data.key))
     except OWNER_ERRORS as error:
         raise to_http_error(error)

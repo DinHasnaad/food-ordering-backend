@@ -1,4 +1,4 @@
-# restaurant/schemas.py (#44, #45)
+# restaurant/schemas.py (#44, #45, #46)
 # What a restaurant owner SENDS when adding or editing a restaurant or a dish, and what we SEND BACK.
 
 import re
@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.opening_hours import DAY_KEYS     # ["mon", "tue", ..., "sun"]
 from app.models.allergen import UK_ALLERGENS                              # NEW (#45): the 14 names
 from app.models.menu_item import DIET_TYPES, HALAL_STATUSES, SECTIONS     # NEW (#45): allowed values
+from app.models.menu_item import DISH_EMOJIS                              # NEW (#46): the emoji list
+from app.photo_storage import MAX_PHOTO_BYTES, PHOTO_TYPES, restaurant_photo_url   # NEW (#46)
 
 HOURS_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$")   # e.g. "11:00-23:00"
 
@@ -52,6 +54,16 @@ class OwnerRestaurantOut(BaseModel):
     delivery_radius_miles: float
     status: str                         # pending / approved / rejected
     rejection_reason: str | None        # the admin's reason, only when rejected
+    photo_url: str | None = None        # NEW (#46): a short-lived link to the photo (None = no photo)
+
+    # NEW (#46): build it from a Restaurant, with photo_url = a fresh pre-signed S3 link
+    # (the photo_url COLUMN only holds old sample links; the owner's photo is photo_key).
+    # classmethod = called on the class itself: OwnerRestaurantOut.of(restaurant)
+    @classmethod
+    def of(cls, restaurant):
+        out = cls.model_validate(restaurant)
+        out.photo_url = restaurant_photo_url(restaurant)
+        return out
 
 
 # ---------- NEW (#45): dishes ----------
@@ -71,6 +83,7 @@ class DishIn(BaseModel):
     prep_minutes: int = Field(ge=1, le=MAX_PREP_MINUTES)   # feeds the delivery countdown
     is_available: bool = True                      # False = shown as "Sold out"
     allergens: list[str] = []                      # ticked from the 14 UK allergens, e.g. ["milk"]
+    emoji: str | None = None                       # NEW (#46): the dish picture, from DISH_EMOJIS
 
     # Each text choice must be one of the allowed values (a typo would break the menu filters)
     @field_validator("section")
@@ -92,6 +105,14 @@ class DishIn(BaseModel):
     def halal_must_be_known(cls, value: str) -> str:
         if value not in HALAL_STATUSES:
             raise ValueError(f"Halal must be one of: {', '.join(HALAL_STATUSES)}")
+        return value
+
+    # NEW (#46): only an emoji from the list, so every menu keeps the SnackTrack look
+    @field_validator("emoji")
+    @classmethod
+    def emoji_must_be_from_list(cls, value: str | None) -> str | None:
+        if value is not None and value not in DISH_EMOJIS:
+            raise ValueError("Please pick an emoji from the list")
         return value
 
     # Every allergen must be one of the 14 UK allergens. sorted(set(...)) drops a name ticked twice.
@@ -124,6 +145,7 @@ class OwnerDishOut(BaseModel):
     prep_minutes: int
     is_available: bool
     allergens: list[str]               # e.g. ["eggs", "milk"]
+    emoji: str | None = None           # NEW (#46): the chosen emoji (None = guessed from the name)
     status: str                        # pending / approved / rejected
     rejection_reason: str | None       # the admin's reason, only when rejected
 
@@ -132,3 +154,31 @@ class OwnerDishOut(BaseModel):
     @classmethod
     def allergen_names(cls, value):
         return [a if isinstance(a, str) else a.name for a in value]
+
+
+# ---------- NEW (#46): the restaurant photo ----------
+
+# Step 1: the owner's browser says what it wants to upload, e.g. {"content_type": "image/png", "size_bytes": 81234}
+class PhotoUploadIn(BaseModel):
+    content_type: str
+    size_bytes: int = Field(gt=0, le=MAX_PHOTO_BYTES)    # 5 MB at most
+
+    @field_validator("content_type")
+    @classmethod
+    def must_be_jpg_or_png(cls, value: str) -> str:
+        if value not in PHOTO_TYPES:
+            raise ValueError("Only JPG or PNG photos")
+        return value
+
+
+# The pre-signed upload: the browser POSTs "fields" + the file to "url" (straight to S3),
+# then tells us the "key" (step 2)
+class PhotoUploadOut(BaseModel):
+    url: str
+    fields: dict[str, str]
+    key: str
+
+
+# Step 2: "the upload worked, use this photo": {"key": "restaurants/12/3f9a...jpg"}
+class PhotoSaveIn(BaseModel):
+    key: str = Field(max_length=300)

@@ -48,8 +48,16 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     # NEW (#44): the ONE admin account, made by a data migration (admins can never sign up).
     # The password lives only in .env; empty = the migration makes no admin.
-    admin_email: str = "admin@snacktrack.test"
+    admin_email: str = "admin@snacktrack.co.uk"   # CHANGED: .test emails fail EmailStr
     admin_password: str = ""
+    # NEW (#46): dish photos in a PRIVATE S3 bucket. Empty bucket name = photos turned off
+    # (the tests, or a laptop without AWS): dishes then show the emoji placeholder.
+    # aws_profile = the AWS CLI profile to use, e.g. "din" (log in first with
+    # "aws sso login --profile din"). Empty = boto3 looks for keys the normal way.
+    # No AWS keys are ever written here or in GitHub.
+    aws_region: str = "eu-west-2"
+    aws_profile: str = ""
+    s3_photos_bucket: str = ""
     # NEW (RAG): the vector database for the assistant's knowledge (pgvector in Docker,
     # knowledge-db in docker-compose.yml). Port 5433, so it never clashes with the main
     # PostgreSQL on 5432. It holds no customer data, only chunks of the policy documents.
