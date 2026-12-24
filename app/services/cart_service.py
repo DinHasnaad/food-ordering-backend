@@ -6,6 +6,7 @@ from datetime import datetime
 from decimal import Decimal          # exact money maths (no 0.1 + 0.2 = 0.30000000000000004)
 
 from app.models.cart_item import MAX_QUANTITY, CartItem
+from app.models.restaurant import is_live      # NEW (#44)
 from app.opening_hours import open_status, uk_now
 from app.schemas.cart import CartAdd, CartLineOut, CartOut
 
@@ -84,6 +85,9 @@ class CartService:
         if not dish.is_available:
             raise CannotAddError("Sorry, this dish is sold out")
         restaurant = self.restaurant_repo.get_by_id(dish.restaurant_id)
+        # NEW (#44): a dish of a restaurant that isn't live counts as "not found"
+        if not is_live(restaurant):
+            raise CartNotFoundError("Dish not found")
         is_open, _ = open_status(restaurant.opening_hours, self.now or uk_now())
         if not is_open:
             raise CannotAddError(f"{restaurant.name} is closed right now")

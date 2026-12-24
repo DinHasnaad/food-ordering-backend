@@ -28,7 +28,9 @@ class UserService:
         self.repo = repo
 
     # Sign up a new customer
-    def sign_up(self, data: UserCreate) -> User:
+    # NEW (#44): role = "customer" (normal sign up) or "restaurant_owner" ("Become a partner").
+    # The ROUTE chooses it, never the browser, so nobody can sign up as an admin.
+    def sign_up(self, data: UserCreate, role: str = "customer") -> User:
         email = data.email.lower()  # store emails in lower case so "Sam@x.com" = "sam@x.com"
 
         # RULE 1: an email can only be registered once
@@ -44,7 +46,7 @@ class UserService:
             hashed_password=hashed,
             full_name=data.full_name,
             phone=data.phone,
-            role="customer",  # every sign up is a customer; never taken from the request
+            role=role,  # chosen by the route (customer or restaurant_owner), never by the request
         )
         return self.repo.add(user)
 

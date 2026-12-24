@@ -8,6 +8,7 @@ from app.models.allergen import UK_ALLERGENS  # NEW (#55): the 14 allowed allerg
 from datetime import datetime
 
 from app.distance import miles_between      # NEW (#17)
+from app.models.restaurant import is_live      # NEW (#44)
 from app.delivery_time import QUICK_MINUTES, delivery_minutes   # NEW (#72)
 from app.opening_hours import open_status, uk_now
 from app.schemas.restaurant import MenuItemOut, MenuSection, RestaurantCard, RestaurantMenu
@@ -63,8 +64,10 @@ class RestaurantService:
                  latitude: float | None = None,
                  longitude: float | None = None) -> RestaurantMenu:
         # Rule 1: the restaurant must exist
+        # CHANGED (#44): and be LIVE (approved). A pending, rejected or removed restaurant
+        # gives the same 404 as one that doesn't exist, so customers can't find it by its id.
         restaurant = self.restaurant_repo.get_by_id(restaurant_id)
-        if restaurant is None:
+        if restaurant is None or not is_live(restaurant):
             raise RestaurantNotFoundError("Restaurant not found")
 
         # NEW Rule 6 (#55): every free_from name must be one of the 14 UK allergens
