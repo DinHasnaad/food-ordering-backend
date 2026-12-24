@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload   # NEW (#53, #55): selectinloa
 
 from app.models.allergen import Allergen          # NEW (#45): the owner ticks allergens by name
 from app.models.menu_item import MenuItem
-from app.models.restaurant import APPROVED, REMOVED, Restaurant
+from app.models.restaurant import APPROVED, PENDING, REMOVED, Restaurant   # CHANGED (#47): + PENDING
 from app.repositories.base import BaseRepository
 
 
@@ -111,6 +111,31 @@ class RestaurantRepository(BaseRepository):
         self.db.commit()
         self.db.refresh(dish)
         return dish
+
+    # ---------- NEW (#47): for the admin ----------
+
+    # Restaurants waiting for the admin, oldest first (the first one in is checked first)
+    # SELECT * FROM restaurants WHERE status = 'pending' ORDER BY id
+    def list_pending_restaurants(self):
+        return self.db.scalars(select(Restaurant).where(Restaurant.status == PENDING)
+                               .order_by(Restaurant.id)).all()
+
+    # Dishes waiting for the admin, oldest first, each with its restaurant's name, in ONE query:
+    # SELECT menu_items.*, restaurants.name FROM menu_items
+    # JOIN restaurants ON restaurants.id = menu_items.restaurant_id
+    # WHERE menu_items.status = 'pending' AND restaurants.status <> 'removed' ORDER BY menu_items.id
+    # Returns a list of (dish, restaurant name) pairs.
+    def list_pending_dishes(self):
+        query = (select(MenuItem, Restaurant.name)
+                 .join(Restaurant, Restaurant.id == MenuItem.restaurant_id)
+                 .where(MenuItem.status == PENDING, Restaurant.status != REMOVED)
+                 .options(selectinload(MenuItem.allergens))
+                 .order_by(MenuItem.id))
+        return self.db.execute(query).all()
+
+    # ONE dish by its id, any status (None if not found)
+    def get_dish(self, dish_id: int):
+        return self.db.get(MenuItem, dish_id)
 
     # NEW (#15): ONE dish with its sizes, for the cart. None if not found.
     def get_menu_item(self, menu_item_id: int):
