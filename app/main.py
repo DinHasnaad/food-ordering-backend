@@ -72,3 +72,5 @@ from app.routers import assistant
 app.include_router(assistant.router)    # NEW: /api/assistant/ask, the "Ask SnackTrack" assistant (#96)
 from app.restaurant import router as owner_router   # NEW (#44): the restaurant/ folder
 app.include_router(owner_router.router)        # NEW: /api/owner/restaurants, a restaurant owner's own restaurants (#44)
+from app.admin import router as admin_review_router   # NEW (#47): the admin/ folder
+app.include_router(admin_review_router.router)  # NEW: /api/admin/pending + approve/reject restaurants and dishes (#47)
