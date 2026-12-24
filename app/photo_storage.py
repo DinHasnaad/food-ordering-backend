@@ -85,8 +85,13 @@ def get_photo_storage() -> PhotoStorage | None:
     if not settings.s3_photos_bucket:
         return None
     session = boto3.Session(profile_name=settings.aws_profile or None, region_name=settings.aws_region)
-    # signature_version s3v4 = the signing method S3 needs in eu-west-2 (London)
-    client = session.client("s3", config=boto3.session.Config(signature_version="s3v4"))
+    # signature_version s3v4 = the signing method S3 needs in eu-west-2 (London).
+    # addressing_style "virtual" = links use the REGIONAL address
+    # (bucket.s3.eu-west-2.amazonaws.com) instead of the global one (bucket.s3.amazonaws.com).
+    # A new bucket can take up to a day to work on the global address: until then S3 answers
+    # with a 307 redirect, and the browser blocks a redirected upload (CORS).
+    config = boto3.session.Config(signature_version="s3v4", s3={"addressing_style": "virtual"})
+    client = session.client("s3", config=config)
     return PhotoStorage(settings.s3_photos_bucket, client)
 
 
