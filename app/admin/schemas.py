@@ -2,6 +2,7 @@
 # What the ADMIN sends when rejecting, and what the admin's Pending page gets back.
 # NEW (#48): and the platform fee settings (SettingsIn / SettingsOut).
 
+from datetime import datetime    # NEW (step 44)
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -80,3 +81,50 @@ class SettingsOut(BaseModel):
     surcharge_on: bool
     surcharge_amount: float
     surcharge_label: str
+
+
+# ---------- NEW (#105 step 44): the admin's System health page ----------
+# GET /api/admin/system-health turns /health and /metrics into plain English.
+# level is a traffic light the page colours: "green" (fine), "amber" (the shop works but
+# something is late or worth a look), "red" (customers are affected now).
+
+# One building block of SnackTrack (a database, Kafka, a consumer...)
+class ServiceStatus(BaseModel):
+    key: str                 # e.g. "kafka"
+    name: str                # e.g. "Order events (Kafka)"
+    up: bool
+    level: str               # green when up; amber or red when down (how bad it is)
+    job: str                 # what it does for SnackTrack, in one line
+    impact: str | None       # only when down: what customers notice
+    action: str | None       # only when down: what to do about it
+
+
+# The numbers, counted since the API started (counters start at 0 on every restart)
+class HealthNumbers(BaseModel):
+    since: datetime                      # when the API started (the page shows it in UK time)
+    requests: int                        # every API request (the health checks themselves too)
+    server_errors: int                   # answers 500-599 = our code or a database failed
+    error_rate_percent: float            # server_errors / requests x 100
+    slowest_path: str | None             # the endpoint with the slowest AVERAGE time
+    slowest_average_seconds: float | None
+    orders_paid: int
+    payments_failed: int
+    assistant_questions: int
+    dead_letters: int | None             # None = no consumer metrics could be read
+
+
+# One thing to look at, with what to do about it
+class HealthWarning(BaseModel):
+    level: str               # "amber" or "red"
+    title: str               # e.g. "Many payments are failing"
+    detail: str              # the numbers behind it
+    action: str              # the next step to take
+
+
+class SystemHealthOut(BaseModel):
+    overall: str             # the worst level on the page: green, amber or red
+    headline: str            # one sentence for the top of the page
+    checked_at: datetime
+    services: list[ServiceStatus]
+    numbers: HealthNumbers
+    warnings: list[HealthWarning]

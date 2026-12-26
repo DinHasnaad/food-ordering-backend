@@ -13,9 +13,19 @@
 # order id or an email in a label (every new value = a new series in Prometheus).
 
 import time
+from datetime import datetime, timezone
 
 from fastapi import Request
 from prometheus_client import Counter, Histogram
+
+# NEW (step 44): when this program started. Counters start at 0 on every start, so the
+# admin's System health page says "since 14:05" next to every number.
+STARTED_AT = datetime.now(timezone.utc)
+
+# NEW (step 44, moved here from consumers/runner.py): the port of each Kafka consumer's
+# metrics page (http://127.0.0.1:<port>/metrics). The runner STARTS these pages; the
+# System health page READS them to see if each consumer is running.
+CONSUMER_METRICS_PORTS = {"status-mover": 9101, "notifications": 9102, "emails": 9103}
 
 # ---- Technical metrics: every API request ----
 # How many requests, per method, endpoint and status code. Errors = status 4xx/5xx,
