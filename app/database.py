@@ -12,7 +12,11 @@ DATABASE_URL = URL.create(
     database=settings.db_name,
 )
 
-engine = create_engine(DATABASE_URL)
+# CHANGED (#122): pool_pre_ping=True. SQLAlchemy keeps a POOL of open connections and reuses
+# them. If PostgreSQL restarts, those old connections are dead. With pre-ping, each connection
+# is checked (a tiny "SELECT 1") before it is handed out, and a dead one is replaced by a fresh
+# one, so the app reconnects by itself when PostgreSQL is back, with no API restart.
+engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
 SessionLocal = sessionmaker(bind=engine)
 

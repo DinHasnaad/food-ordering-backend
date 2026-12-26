@@ -15,6 +15,7 @@ from app.live_updates import live_updates
 from app.assistant.tracing import turn_on_tracing     # NEW (RAG step R5)
 from app.security_headers import add_security_headers  # NEW (#12)
 from app.metrics import record_request_metrics          # NEW (#105)
+from app.database_errors import DATABASE_DOWN_ERRORS, database_down_handler   # NEW (#122)
 
 
 # NEW (#32) LIFESPAN: code that runs once when the API starts (before "yield")
@@ -53,6 +54,11 @@ app.middleware("http")(add_security_headers)
 # NEW (#105): count and time EVERY request for /metrics (see metrics.py).
 # Added LAST, so it is the outermost layer and its timer covers everything inside.
 app.middleware("http")(record_request_metrics)
+
+# NEW (#122): PostgreSQL can't be reached -> a friendly 503 instead of a raw 500
+# (see database_errors.py). One handler for each kind of "database down" error.
+for error_class in DATABASE_DOWN_ERRORS:
+    app.add_exception_handler(error_class, database_down_handler)
 
 # Add the /api/auth routes from routers/users.py
 app.include_router(users.router)
