@@ -74,7 +74,15 @@ class CheckoutService:
         # Reuse the cart rules to build the cart with live prices (no copy of that code here)
         self.cart_service = CartService(cart_repo, restaurant_repo, now)
 
+    # NEW Rule 20 (#48): the delivery fee is the ADMIN's one fee for every restaurant
+    # (platform_settings.delivery_fee). getattr(..., None): older test stand-ins have no
+    # delivery_fee, so they fall back to the restaurant's own fee.
+    def delivery_fee(self, restaurant) -> Decimal:
+        fee = getattr(self.settings_repo.get(), "delivery_fee", None)
+        return Decimal(str(fee if fee is not None else restaurant.delivery_fee))
+
     # Rule 4: the price breakup. Fees come from platform_settings, not hard-coded.
+    # CHANGED (#48): the admin can change them, so every quote reads the CURRENT settings.
     def price_breakup(self, items_subtotal: Decimal, delivery_fee: Decimal) -> PriceBreakup:
         settings = self.settings_repo.get()
         percent = Decimal(str(settings.service_fee_percent))
@@ -118,7 +126,7 @@ class CheckoutService:
     def get_quote(self, user_id: int) -> CheckoutQuote:
         lines, restaurant = self.check_cart(user_id)
         cart = self.cart_service.get_cart(user_id)
-        breakup = self.price_breakup(Decimal(str(cart.total)), Decimal(str(restaurant.delivery_fee)))
+        breakup = self.price_breakup(Decimal(str(cart.total)), self.delivery_fee(restaurant))   # CHANGED (#48)
         user = self.user_repo.get_by_id(user_id)
         return CheckoutQuote(cart=cart, breakup=breakup,
                              address_line=user.address_line, city=user.city,
@@ -165,7 +173,7 @@ class CheckoutService:
                 prep_minutes=line.menu_item.prep_minutes,
             ))
 
-        breakup = self.price_breakup(items_subtotal, Decimal(str(restaurant.delivery_fee)))
+        breakup = self.price_breakup(items_subtotal, self.delivery_fee(restaurant))   # CHANGED (#48)
 
         # Rule 6: a new order starts as "pending" (it becomes "paid" after payment, Rule 11)
         order = Order(
@@ -177,6 +185,9 @@ class CheckoutService:
             delivery_fee=breakup.delivery_fee,
             surcharge=breakup.surcharge,
             total=breakup.total,
+            # NEW Rule 21 (#48): keep the % and surcharge name this order was charged with
+            service_fee_percent=breakup.service_fee_percent,
+            surcharge_label=breakup.surcharge_label,
             delivery_address_line=details.address_line,
             delivery_city=details.city,
             delivery_postcode=details.postcode,
@@ -338,6 +349,13 @@ class CheckoutService:
 
     # Turns an Order row into the OrderOut shape the browser gets
     def to_order_out(self, order, restaurant_name: str) -> OrderOut:
+        # CHANGED (#48): the order's OWN % and surcharge name (Rule 21). Orders from before #48
+        # have none saved (None), so they show the current settings like before.
+        settings = self.settings_repo.get()
+        percent = getattr(order, "service_fee_percent", None)
+        if percent is None:
+            percent = settings.service_fee_percent
+        label = getattr(order, "surcharge_label", None) or settings.surcharge_label
         return OrderOut(
             id=order.id,
             order_number=order_number(order.id),
@@ -350,11 +368,11 @@ class CheckoutService:
                    for i in order.items],
             breakup=PriceBreakup(
                 items_subtotal=float(order.items_subtotal),
-                service_fee_percent=float(self.settings_repo.get().service_fee_percent),
+                service_fee_percent=float(percent),
                 service_fee=float(order.service_fee),
                 delivery_fee=float(order.delivery_fee),
                 surcharge=float(order.surcharge),
-                surcharge_label=self.settings_repo.get().surcharge_label if float(order.surcharge) > 0 else None,
+                surcharge_label=label if float(order.surcharge) > 0 else None,
                 total=float(order.total),
             ),
             delivery_address_line=order.delivery_address_line,

@@ -2,16 +2,19 @@
 # The admin checks new and changed restaurants and dishes: /api/admin/...
 # require_role("admin") -> an owner or customer gets 403 before any of this runs.
 # Every route that changes data also needs the CSRF token (#12).
+# NEW (#48): GET / PUT /api/admin/settings = the platform fees.
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.admin.schemas import PendingOut, RejectIn, ReviewOut
+from app.admin.schemas import SettingsIn, SettingsOut   # NEW (#48)
 from app.admin.service import AdminService, NotPendingError, ReviewNotFoundError
 from app.csrf import verify_csrf
 from app.database import get_db
 from app.dependencies import require_role
 from app.repositories.restaurant_repository import RestaurantRepository
+from app.repositories.platform_settings_repository import PlatformSettingsRepository   # NEW (#48)
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
@@ -19,7 +22,8 @@ admin_only = require_role("admin")
 
 
 def get_admin_service(db: Session = Depends(get_db)) -> AdminService:
-    return AdminService(RestaurantRepository(db))
+    # CHANGED (#48): + the platform_settings repository
+    return AdminService(RestaurantRepository(db), PlatformSettingsRepository(db))
 
 
 # Turns the service's errors into HTTP answers (shared by the routes below)
@@ -78,3 +82,19 @@ def reject_dish(dish_id: int, data: RejectIn, user: dict = Depends(admin_only),
         return service.reject_dish(dish_id, data.reason)
     except ADMIN_ERRORS as error:
         raise to_http_error(error)
+
+
+# ---------- NEW (#48): platform fees ----------
+
+# GET /api/admin/settings -> the markup %, delivery fee and surcharge as saved now
+@router.get("/settings", response_model=SettingsOut)
+def get_settings(user: dict = Depends(admin_only), service: AdminService = Depends(get_admin_service)):
+    return service.get_settings()
+
+
+# PUT /api/admin/settings  body {"service_fee_percent": 8, "delivery_fee": 1.99, ...}
+# A value outside the limits (e.g. markup 60 or a negative fee) -> 422 from SettingsIn
+@router.put("/settings", response_model=SettingsOut, dependencies=[Depends(verify_csrf)])
+def update_settings(data: SettingsIn, user: dict = Depends(admin_only),
+                    service: AdminService = Depends(get_admin_service)):
+    return service.update_settings(data)
