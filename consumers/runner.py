@@ -7,20 +7,28 @@
 #   3. still failing -> put it on the dead-letter topic with the error, and move on
 #      (one bad event must not block every order behind it)
 #   4. commit the offsets: tell Kafka "this group has finished these events"
+# NEW (#105): each consumer also shows its OWN metrics page (its own port, see
+# METRICS_PORTS), because a consumer is a separate program from the API.
 
 import logging
 import time
 
 from kafka import KafkaConsumer
+from prometheus_client import start_http_server     # NEW (#105)
 from kafka.serializer import DefaultSerializer, JsonSerializer
 
 from app.config import settings
 from app.event_publisher import DEAD_LETTER_TOPIC, ORDER_TOPIC, KafkaEventPublisher
+from app.metrics import DEAD_LETTER_MESSAGES        # NEW (#105)
 
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3        # the story says: retry 3 times, then dead letter
 WAIT_SECONDS = 1        # pause between tries (e.g. the database was busy for a moment)
+
+# NEW (#105): the port of each consumer's metrics page (http://localhost:<port>/metrics).
+# The API's metrics are on 8000/metrics; Prometheus reads all four.
+METRICS_PORTS = {"status-mover": 9101, "notifications": 9102, "emails": 9103}
 
 
 # Try handle(event) up to 3 times. True = handled. False = sent to the dead-letter topic.
@@ -42,6 +50,7 @@ def handle_with_retry(event: dict, handle, publisher, group_id: str,
     publisher.publish(event.get("order_number", "unknown"),
                       {**event, "error": str(last_error), "failed_in": group_id},
                       topic=DEAD_LETTER_TOPIC)
+    DEAD_LETTER_MESSAGES.labels(group_id).inc()      # NEW (#105): count it for Grafana
     logger.error("%s: sent %s to %s", group_id, event.get("order_number"), DEAD_LETTER_TOPIC)
     return False
 
@@ -53,6 +62,11 @@ def handle_with_retry(event: dict, handle, publisher, group_id: str,
 def run(group_id: str, handle, on_idle=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     logging.getLogger("kafka").setLevel(logging.ERROR)    # hide kafka-python's chatter
+    # NEW (#105): start this consumer's metrics page (a tiny web server in the background).
+    # addr 127.0.0.1 = only this laptop can open it (no Windows Firewall pop-up).
+    if group_id in METRICS_PORTS:
+        start_http_server(METRICS_PORTS[group_id], addr="127.0.0.1")
+        logger.info("%s metrics on http://localhost:%d/metrics", group_id, METRICS_PORTS[group_id])
     publisher = KafkaEventPublisher(settings.kafka_bootstrap_servers)
     consumer = KafkaConsumer(
         ORDER_TOPIC,

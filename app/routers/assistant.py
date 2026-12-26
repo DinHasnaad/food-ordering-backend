@@ -19,6 +19,7 @@ from app.routers.orders import get_checkout_service     # NEW (R3)
 from app.routers.restaurants import get_restaurant_service   # NEW (R3)
 from app.schemas.assistant import AskIn, AskOut
 from app.schemas.assistant import ChatIn, ChatOut       # NEW (R3)
+from app.metrics import ASSISTANT_QUESTIONS             # NEW (#105)
 
 router = APIRouter(prefix="/api/assistant", tags=["Assistant"])
 
@@ -42,6 +43,7 @@ def get_rag_service() -> RagService:
 
 @router.post("/ask", response_model=AskOut)
 def ask(body: AskIn, service: RagService = Depends(get_rag_service)):
+    ASSISTANT_QUESTIONS.labels("ask").inc()      # NEW (#105): count every question
     try:
         result = service.ask(body.question)
     except QuestionError as error:
@@ -65,6 +67,7 @@ def get_agent_service(restaurant_service=Depends(get_restaurant_service),
 @router.post("/chat", response_model=ChatOut)
 def chat(body: ChatIn, user: dict | None = Depends(get_optional_user),
          service: AgentService = Depends(get_agent_service)):
+    ASSISTANT_QUESTIONS.labels("chat").inc()     # NEW (#105): count every question
     try:
         result = service.ask(body.question, user_id=user["id"] if user else None,
                              latitude=body.latitude, longitude=body.longitude)

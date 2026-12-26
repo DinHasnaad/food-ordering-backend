@@ -14,6 +14,7 @@ from app.config import settings
 from app.live_updates import live_updates
 from app.assistant.tracing import turn_on_tracing     # NEW (RAG step R5)
 from app.security_headers import add_security_headers  # NEW (#12)
+from app.metrics import record_request_metrics          # NEW (#105)
 
 
 # NEW (#32) LIFESPAN: code that runs once when the API starts (before "yield")
@@ -49,6 +50,10 @@ app.add_middleware(
 # Added AFTER CORS, so it is the outer layer and even CORS answers get the headers.
 app.middleware("http")(add_security_headers)
 
+# NEW (#105): count and time EVERY request for /metrics (see metrics.py).
+# Added LAST, so it is the outermost layer and its timer covers everything inside.
+app.middleware("http")(record_request_metrics)
+
 # Add the /api/auth routes from routers/users.py
 app.include_router(users.router)
 
@@ -74,3 +79,5 @@ from app.restaurant import router as owner_router   # NEW (#44): the restaurant/
 app.include_router(owner_router.router)        # NEW: /api/owner/restaurants, a restaurant owner's own restaurants (#44)
 from app.admin import router as admin_review_router   # NEW (#47): the admin/ folder
 app.include_router(admin_review_router.router)  # NEW: /api/admin/pending + approve/reject restaurants and dishes (#47)
+from app.routers import health
+app.include_router(health.router)       # NEW: GET /health and GET /metrics (#105)
