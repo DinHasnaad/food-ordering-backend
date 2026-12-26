@@ -26,6 +26,11 @@ class Order(Base):
     delivery_fee = Column(Numeric(8, 2), nullable=False)
     surcharge = Column(Numeric(8, 2), nullable=False)        # e.g. rain; 0 when switched off
     total = Column(Numeric(8, 2), nullable=False)
+    # NEW (#48): the service fee % and surcharge name used for THIS order, so an old order
+    # still shows "Service fee (5%)" after the admin changes it to 8%.
+    # Empty (NULL) for orders placed before #48: those show the current settings instead.
+    service_fee_percent = Column(Numeric(4, 2), nullable=True)
+    surcharge_label = Column(String(50), nullable=True)
 
     # Where to deliver (copied from the checkout form)
     delivery_address_line = Column(String(200), nullable=False)

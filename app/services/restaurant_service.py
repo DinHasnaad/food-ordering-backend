@@ -42,9 +42,18 @@ class UnknownFilterError(Exception):
 class RestaurantService:
     # The repository is passed in, so a test can pass a fake one instead
     # NEW (#38): rating_repo gives the average stars; None = no ratings known (most tests)
-    def __init__(self, restaurant_repo, rating_repo=None):
+    # NEW (#48): settings_repo gives the admin's delivery fee; None = use each restaurant's own (tests)
+    def __init__(self, restaurant_repo, rating_repo=None, settings_repo=None):
         self.restaurant_repo = restaurant_repo
         self.rating_repo = rating_repo
+        self.settings_repo = settings_repo
+
+    # NEW Rule 21 (#48): the delivery fee shown on tiles and menus = the admin's ONE fee for every
+    # restaurant (the same number checkout charges). Without settings: the restaurant's own fee.
+    def delivery_fee(self, restaurant) -> float:
+        if self.settings_repo is not None:
+            return float(self.settings_repo.get().delivery_fee)
+        return float(restaurant.delivery_fee)
 
     # NEW Rule 13 (#38): every restaurant's (average, count) in one query, e.g. {1: (4.3, 27)}.
     # A restaurant missing from it has no ratings yet -> the page shows "New".
@@ -145,7 +154,7 @@ class RestaurantService:
             address_line=restaurant.address_line,   # NEW
             postcode=restaurant.postcode,           # NEW
             opening_hours=restaurant.opening_hours,
-            delivery_fee=float(restaurant.delivery_fee),
+            delivery_fee=self.delivery_fee(restaurant),   # CHANGED (#48) Rule 21
             is_open=is_open,
             open_label=open_label,
             sections=sections,
@@ -191,7 +200,7 @@ class RestaurantService:
                     cuisine=restaurant.cuisine,
                     description=restaurant.description,
                     photo_url=restaurant_photo_url(restaurant),   # CHANGED (#46): pre-signed S3 link
-                    delivery_fee=float(restaurant.delivery_fee),
+                    delivery_fee=self.delivery_fee(restaurant),   # CHANGED (#48) Rule 21
                     is_open=is_open,
                     open_label=open_label,
                     # round(..., 1) = one decimal place, e.g. 0.43 -> 0.4

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.rating_repository import RatingRepository   # NEW (#38)
+from app.repositories.platform_settings_repository import PlatformSettingsRepository   # NEW (#48)
 from app.schemas.restaurant import RestaurantCard, RestaurantMenu, SearchResult
 from app.schemas.restaurant import ReadyFastDish   # NEW (#42)
 from app.services.restaurant_service import RestaurantNotFoundError, RestaurantService, UnknownAllergenError
@@ -20,7 +21,8 @@ router = APIRouter(prefix="/api/restaurants", tags=["Restaurants"])
 # FastAPI calls this for every request because of Depends(...) below.
 def get_restaurant_service(db: Session = Depends(get_db)) -> RestaurantService:
     # NEW (#38): + RatingRepository for the average stars on tiles and menus
-    return RestaurantService(RestaurantRepository(db), RatingRepository(db))
+    # NEW (#48): + PlatformSettingsRepository for the admin's delivery fee
+    return RestaurantService(RestaurantRepository(db), RatingRepository(db), PlatformSettingsRepository(db))
 
 
 # GET /api/restaurants/1/menu -> the menu of restaurant 1, grouped into sections
