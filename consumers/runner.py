@@ -19,7 +19,7 @@ from kafka.serializer import DefaultSerializer, JsonSerializer
 
 from app.config import settings
 from app.event_publisher import DEAD_LETTER_TOPIC, ORDER_TOPIC, KafkaEventPublisher
-from app.metrics import DEAD_LETTER_MESSAGES        # NEW (#105)
+from app.metrics import CONSUMER_METRICS_PORTS, DEAD_LETTER_MESSAGES   # NEW (#105)
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,8 @@ WAIT_SECONDS = 1        # pause between tries (e.g. the database was busy for a 
 
 # NEW (#105): the port of each consumer's metrics page (http://localhost:<port>/metrics).
 # The API's metrics are on 8000/metrics; Prometheus reads all four.
-METRICS_PORTS = {"status-mover": 9101, "notifications": 9102, "emails": 9103}
+# CHANGED (step 44): the list now lives in app/metrics.py (the admin's System health page uses it too)
+METRICS_PORTS = CONSUMER_METRICS_PORTS
 
 
 # Try handle(event) up to 3 times. True = handled. False = sent to the dead-letter topic.
