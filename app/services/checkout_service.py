@@ -23,6 +23,7 @@ from app.schemas.order import (CheckoutQuote, DeliveryDetails, DeliveryEstimate,
                                OrderOut, OrderSummary, PlacedOrderOut, PriceBreakup)
 from app.services.cart_service import CartService
 from app.services.cancel_service import can_cancel, cancel_until   # NEW (#34)
+from app.metrics import ORDERS_PAID, PAYMENTS_FAILED                # NEW (#105)
 
 PENNY = Decimal("0.01")
 
@@ -242,6 +243,7 @@ class CheckoutService:
             order.promised_at = (order.estimated_delivery_at
                                  + timedelta(minutes=BUFFER_MINUTES / speed))
             order = self.order_repo.mark_paid(order, payment)
+            ORDERS_PAID.inc()                  # NEW (#105): business metric, after the commit
             # Rule 17 (#77): tell everyone else "this order is paid", AFTER the commit
             # (so a consumer never sees an order that isn't saved yet).
             # publish() never raises: if Kafka is down the payment still succeeds.
@@ -253,6 +255,7 @@ class CheckoutService:
         # Rule 12: not paid -> the payment is "failed", the order stays "pending"
         # and the cart is KEPT, so the customer can try again.
         self.order_repo.mark_payment_failed(payment)
+        PAYMENTS_FAILED.inc()                  # NEW (#105): business metric
         raise PaymentFailedError("Payment failed, please try again")
 
     # Rule 17 (#77): the "order paid" event. Plain JSON (text and numbers only):
