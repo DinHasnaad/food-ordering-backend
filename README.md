@@ -135,3 +135,62 @@ SnackTrack is built so that one part failing does not take the whole shop down (
 | Stripe                                                 | Can't pay right now                                    | 503 "try again"; nothing saved or charged. A payment taken but not saved is checked with Stripe again, so nothing is charged twice | Check the Stripe status page / dashboard                                     |
 | postcodes.io / OS Places                               | Less exact addresses                                   | Circuit breaker stops calling it; falls back to the postcode area                                                                  | Nothing; it recovers by itself                                               |
 | OpenAI / knowledge database                            | The assistant is unavailable                           | Only the assistant answers 503                                                                                                     | Check the OpenAI key / `docker compose up -d knowledge-db`                   |
+| Prometheus, Grafana, Tempo or Loki                     | Nothing                                                | The app carries on; metrics, traces and logs are sent in the background and are simply missing for that time                       | `docker compose up -d`                                                       |
+
+## Observability (see what the app is doing)
+
+When something goes wrong, three kinds of data answer three questions. Grafana shows all three on one screen.
+
+| Kind                                     | Tool                  | Question it answers               | Example                                                                        |
+| ---------------------------------------- | --------------------- | --------------------------------- | ------------------------------------------------------------------------------ |
+| Metrics (numbers over time)              | Prometheus            | Is something wrong, and how much? | Error rate, response time, orders paid, dead-letter count                      |
+| Traces (one piece of work, step by step) | Tempo + OpenTelemetry | Where did it go wrong?            | One payment: API → SQL queries → Kafka → status mover → notifications → emails |
+| Logs (what the code wrote)               | Loki                  | Why did it go wrong?              | "attempt 1 of 3 failed for ST-10027: Could not send email"                     |
+
+Everything runs in Docker (`docker compose up -d`) and is set up from files in `observability/` (provisioning), so the dashboard, data sources and alerts appear with no clicking.
+
+| What                     | Address                            | Notes                                                                                     |
+| ------------------------ | ---------------------------------- | ----------------------------------------------------------------------------------------- |
+| Grafana                  | http://localhost:3000              | Opens on the "SnackTrack API" dashboard. Click **Sign in** (admin / admin) to use Explore |
+| Prometheus               | http://localhost:9090              | **Status > Targets** shows the 4 programs it reads (API + 3 consumers)                    |
+| API health               | http://localhost:8000/health       | PostgreSQL, Kafka, MongoDB, Redis: `ok` or `degraded` (503 if PostgreSQL is down)         |
+| API metrics              | http://localhost:8000/metrics      | Raw numbers that Prometheus reads every 15 seconds                                        |
+| Admin System health page | http://localhost:5173/admin/health | The same health in plain English, with what to do (admin login)                           |
+
+Switch traces and logs on in `.env` (empty = off, which is what the tests use):
+
+```
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+LOKI_URL=http://localhost:3100
+```
+
+### Follow one order (trace and logs)
+
+1. Pay for an order in SnackTrack.
+2. Grafana > **Explore** > pick **Tempo** > **TraceQL**, type `{ name =~ ".*confirm-payment" }`, press Shift+Enter.
+3. Click the newest **Trace ID**. The waterfall shows the API request, every SQL query, the Kafka publish and the 3 consumers, all in one trace. The trace ID travels in the Kafka message header `traceparent`.
+4. Click any row, then **Related logs**: the log lines of all 4 programs for this order (same trace ID).
+5. From a log line in Loki, **Open trace in Tempo** goes back to the trace.
+
+Placing the order (`POST /api/orders`) and the timed moves (out for delivery, delivered) are their own traces, because they are separate pieces of work. To find them: `{ span.order.number = "ST-10027" }`.
+
+### The "SnackTrack API" dashboard
+
+| Panel                                                           | What it shows                                                           |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Programs up                                                     | How many of the 4 programs Prometheus can reach (4 = all running)       |
+| Requests per second                                             | All API requests, per second, over the last minute                      |
+| Server error rate                                               | % of requests that failed with a 5xx error (last 5 minutes)             |
+| Response time (p95)                                             | 95% of requests were faster than this                                   |
+| Dead-letter events                                              | Events that failed 3 times and were parked on `food-orders-dead-letter` |
+| Orders paid / Failed payments / Assistant questions (last hour) | Business numbers                                                        |
+| Orders paid and failed payments                                 | The same two numbers as a chart over time                               |
+| Requests per second, by endpoint                                | Which pages and actions are busiest                                     |
+| Errors per second, by status code                               | 4xx (customer mistakes, e.g. 401, 404) and 5xx (our errors)             |
+| Response time (p95), by endpoint                                | Which endpoints are slow                                                |
+| Slowest endpoints                                               | Average time per endpoint over the last 15 minutes                      |
+| CPU used / Memory used, by program                              | How hard each program is working                                        |
+
+Two alerts are set up in Grafana (**Alerting > Alert rules**): **Server error rate above 5%** for 2 minutes, and **A SnackTrack program is down** for 1 minute. Each one says what to do.
+
+The dashboard is saved as JSON in `observability/grafana/dashboards/snacktrack-api.json` (dashboards as code). To change it: edit it in Grafana, then **Export > Export as JSON** and replace that file.
