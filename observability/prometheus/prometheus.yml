@@ -1,0 +1,34 @@
+# prometheus.yml (#105 observability)
+# Tells Prometheus WHAT to read and HOW OFTEN. Every 15 seconds it calls each target's
+# /metrics page and saves every number with a timestamp, so Grafana can draw history.
+#
+# The API and the consumers run on the laptop, NOT in Docker. From inside a container,
+# "localhost" means the container itself, so we use host.docker.internal = "the laptop
+# that runs Docker" (Docker Desktop provides that name).
+#
+# Check it worked: http://localhost:9090/targets  -> every target should say "UP".
+
+global:
+  scrape_interval: 15s # read every target every 15 seconds (#105)
+  evaluation_interval: 15s
+
+scrape_configs:
+  # The FastAPI app: requests, errors, response times, business numbers, CPU, memory
+  - job_name: snacktrack-api
+    static_configs:
+      - targets: ["host.docker.internal:8000"]
+        labels:
+          program: api
+
+  # The 3 Kafka consumers, each on its own port (CONSUMER_METRICS_PORTS in app/metrics.py)
+  - job_name: snacktrack-consumers
+    static_configs:
+      - targets: ["host.docker.internal:9101"]
+        labels:
+          program: status-mover
+      - targets: ["host.docker.internal:9102"]
+        labels:
+          program: notifications
+      - targets: ["host.docker.internal:9103"]
+        labels:
+          program: emails

@@ -72,3 +72,15 @@ def test_data_error_is_not_turned_into_503():
 # reconnects by itself after PostgreSQL restarts
 def test_engine_checks_connections_before_use():
     assert engine.pool._pre_ping is True
+
+
+# Consumer runner: the idle work failing (e.g. PostgreSQL down) does NOT stop the consumer;
+# it returns False and the loop simply tries again next time
+def test_consumer_idle_work_failure_does_not_crash():
+    from consumers.runner import run_idle_safely
+
+    def database_down():
+        raise OperationalError("SELECT ...", {}, Exception("connection refused"))
+
+    assert run_idle_safely(database_down, "status-mover") is False
+    assert run_idle_safely(lambda: None, "status-mover") is True

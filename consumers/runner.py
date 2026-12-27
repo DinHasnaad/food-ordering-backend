@@ -56,6 +56,20 @@ def handle_with_retry(event: dict, handle, publisher, group_id: str,
     return False
 
 
+# NEW (#122, found by the Grafana "program down" alert): run on_idle() WITHOUT letting an
+# error stop the consumer. Before this, PostgreSQL being down for a moment crashed the
+# status mover for good; now it logs a warning and simply tries again on the next loop
+# (about a second later), so it carries on by itself when PostgreSQL is back.
+# Returns True if on_idle worked, False if it failed this time.
+def run_idle_safely(on_idle, group_id: str) -> bool:
+    try:
+        on_idle()
+        return True
+    except Exception as error:
+        logger.warning("%s: idle work failed, will try again: %s", group_id, error)
+        return False
+
+
 # Run a consumer until Ctrl+C.
 # handle(event)  = what to do with one event
 # on_idle()      = optional; called after every poll (about once a second),
@@ -92,7 +106,7 @@ def run(group_id: str, handle, on_idle=None):
             if batches:
                 consumer.commit()           # Kafka now knows this group has done these
             if on_idle is not None:
-                on_idle()
+                run_idle_safely(on_idle, group_id)     # CHANGED (#122): never crashes the loop
     except KeyboardInterrupt:
         logger.info("%s stopping", group_id)
     finally:

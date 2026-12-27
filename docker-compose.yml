@@ -7,6 +7,10 @@
 #               the "Ask SnackTrack" assistant (port 5433, separate from the main PostgreSQL)
 #   mailpit   - a TEST email inbox. The app sends order emails to it instead of real
 #               people; read them at http://localhost:8025
+#   prometheus - NEW (#105): reads every /metrics page every 15 s and keeps the history:
+#               http://localhost:9090 (Status > Targets shows what it reads)
+#   grafana    - NEW (#105): dashboards and alerts on top of Prometheus:
+#               http://localhost:3000 (the "SnackTrack API" dashboard is already there)
 # PostgreSQL is NOT here: it keeps running on the laptop as before (orders and money stay there).
 #
 # Start:  docker compose up -d      (-d = in the background)
@@ -90,8 +94,45 @@ services:
     volumes:
       - knowledge-data:/var/lib/postgresql/data # keeps the chunks when the container restarts
 
+  # NEW (#105): Prometheus, the metrics database. Every 15 s it reads /metrics from the API
+  # and the 3 consumers (they run on the laptop, see observability/prometheus/prometheus.yml).
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: snacktrack-prometheus
+    ports:
+      - "9090:9090" # http://localhost:9090
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro # ro = read only
+      - prometheus-data:/prometheus # keeps the history when the container restarts
+    extra_hosts:
+      # "host.docker.internal" = the laptop. Docker Desktop already knows this name;
+      # this line makes it work on Linux too (e.g. a Jenkins or cloud machine)
+      - "host.docker.internal:host-gateway"
+
+  # NEW (#105): Grafana, the dashboards. The data source, the dashboard and the alert rules
+  # are PROVISIONED from the observability/grafana folder, so they appear with no clicking.
+  grafana:
+    image: grafana/grafana:13.4.1
+    container_name: snacktrack-grafana
+    ports:
+      - "3000:3000" # http://localhost:3000
+    environment:
+      # Local demo only: anyone on the laptop can VIEW dashboards without logging in.
+      # To edit, "Sign in" with admin / admin (Grafana's default; it asks for a new
+      # password the first time, you can press Skip). Never do this on a real server.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/snacktrack-api.json
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
 # Named volumes: Docker stores the data here, outside the containers
 volumes:
   kafka-data:
   mongo-data:
   knowledge-data:
+  prometheus-data:
+  grafana-data:

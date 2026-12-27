@@ -1,0 +1,14 @@
+# datasources.yml (#105 observability)
+# PROVISIONING: Grafana reads this file when it starts, so the Prometheus connection
+# already exists (no clicking in Settings). "prometheus" here is the service name in
+# docker-compose.yml: containers reach each other by service name.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus # the dashboard JSON points at this uid
+    type: prometheus
+    access: proxy # Grafana's server calls Prometheus (not the browser)
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

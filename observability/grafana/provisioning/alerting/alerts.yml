@@ -1,0 +1,74 @@
+# alerts.yml (#105 observability)
+# ALERT RULES, provisioned like the dashboard. Grafana checks them every minute and shows
+# them in Alerting > Alert rules (Normal / Pending / Firing). Each one says what to do
+# (in industry this "what to do" text is called a RUNBOOK).
+# Contact points (email, Slack, Teams) can be added later in Alerting > Contact points.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: SnackTrack
+    folder: SnackTrack
+    interval: 1m # check every minute
+    rules:
+      # 1. More than 5% of requests end in a server error (5xx), for 2 minutes in a row
+      - uid: snacktrack-error-rate
+        title: Server error rate above 5%
+        condition: C
+        for: 2m # must stay bad for 2 minutes (no alert for one blip)
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 100 * (sum(rate(snacktrack_http_requests_total{status=~"5.."}[5m])) or vector(0)) / clamp_min(sum(rate(snacktrack_http_requests_total[5m])), 0.001)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [5] }
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 5% of SnackTrack API requests are failing with a server error
+          description: >-
+            What to do: open the admin System health page to see if a database or service is
+            down. Then look in the API window for the error (lines starting "Traceback").
+
+      # 2. A program (the API or a consumer) has stopped answering, for 1 minute
+      - uid: snacktrack-program-down
+        title: A SnackTrack program is down
+        condition: C
+        for: 1m
+        data:
+          - refId: A
+            relativeTimeRange: { from: 60, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: up
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: A SnackTrack program (the API or a Kafka consumer) is not running
+          description: >-
+            What to do: start it again (the start script, or python -m consumers.<name> for a
+            consumer). A stopped consumer catches up on the events it missed when it starts.
