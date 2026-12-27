@@ -18,6 +18,11 @@ from datetime import datetime, timezone
 from fastapi import Request
 from prometheus_client import Counter, Histogram
 
+from app.process_metrics import turn_on_process_metrics   # NEW (step 46)
+
+# NEW (step 46): CPU and memory of this program, also on Windows (see process_metrics.py)
+turn_on_process_metrics()
+
 # NEW (step 44): when this program started. Counters start at 0 on every start, so the
 # admin's System health page says "since 14:05" next to every number.
 STARTED_AT = datetime.now(timezone.utc)

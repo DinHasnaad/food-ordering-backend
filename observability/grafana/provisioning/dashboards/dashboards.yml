@@ -1,0 +1,14 @@
+# dashboards.yml (#105 observability)
+# Tells Grafana to load every dashboard JSON file from /var/lib/grafana/dashboards
+# (the observability/grafana/dashboards folder, mounted by docker-compose.yml).
+# Changing a JSON file in the repo changes the dashboard: the dashboard lives in Git.
+apiVersion: 1
+
+providers:
+  - name: SnackTrack
+    folder: SnackTrack # the folder it appears in, in Grafana > Dashboards
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 30 # re-reads the files every 30 s
+    options:
+      path: /var/lib/grafana/dashboards
