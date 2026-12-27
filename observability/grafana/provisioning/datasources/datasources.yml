@@ -1,6 +1,6 @@
 # datasources.yml (#105 observability)
-# PROVISIONING: Grafana reads this file when it starts, so the Prometheus connection
-# already exists (no clicking in Settings). "prometheus" here is the service name in
+# PROVISIONING: Grafana reads this file when it starts, so the Prometheus and Tempo
+# connections already exist (no clicking in Settings). "prometheus" here is the service name in
 # docker-compose.yml: containers reach each other by service name.
 apiVersion: 1
 
@@ -11,4 +11,12 @@ datasources:
     access: proxy # Grafana's server calls Prometheus (not the browser)
     url: http://prometheus:9090
     isDefault: true
+    editable: false
+
+  # NEW (step 47): Tempo, the traces database. Explore > Tempo > Search shows the traces.
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
     editable: false

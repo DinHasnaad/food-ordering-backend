@@ -11,6 +11,8 @@
 #               http://localhost:9090 (Status > Targets shows what it reads)
 #   grafana    - NEW (#105): dashboards and alerts on top of Prometheus:
 #               http://localhost:3000 (the "SnackTrack API" dashboard is already there)
+#   tempo      - NEW (#105 step 47): the TRACES database. The programs send their spans to
+#               localhost:4318; Grafana shows them (Explore > Tempo)
 # PostgreSQL is NOT here: it keeps running on the laptop as before (orders and money stay there).
 #
 # Start:  docker compose up -d      (-d = in the background)
@@ -128,6 +130,22 @@ services:
       - grafana-data:/var/lib/grafana
     depends_on:
       - prometheus
+      - tempo # NEW (step 47)
+
+  # NEW (#105 step 47): Tempo, the traces database (see observability/tempo/tempo.yaml)
+  tempo:
+    image: grafana/tempo:3.1.2
+    container_name: snacktrack-tempo
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    # Local demo only: run as root so Tempo can write to the tempo-data volume
+    # (the image's own user can't write to a new Docker volume)
+    user: "0"
+    ports:
+      - "4318:4318" # the API and the consumers send traces here (OTLP over HTTP)
+      - "3200:3200" # Grafana reads traces here
+    volumes:
+      - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
 
 # Named volumes: Docker stores the data here, outside the containers
 volumes:
@@ -136,3 +154,4 @@ volumes:
   knowledge-data:
   prometheus-data:
   grafana-data:
+  tempo-data:

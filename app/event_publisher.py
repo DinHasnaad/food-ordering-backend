@@ -10,6 +10,9 @@ import logging
 
 from kafka import KafkaProducer
 from kafka.serializer import DefaultSerializer, JsonSerializer
+from opentelemetry.trace import SpanKind
+
+from app.telemetry import trace_headers, tracer      # NEW (#105 step 47)
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +58,15 @@ class KafkaEventPublisher:
         try:
             # send() does not wait for the reply; flush(timeout) waits at most 2 s,
             # so the customer gets the "Order confirmed" page quickly either way
-            self.get_producer().send(topic, key=key, value=event)
-            self.get_producer().flush(timeout=2)
+            # NEW (step 47): a span "publish order_paid", and the trace ID goes with the event
+            # in a Kafka header, so the consumer can continue the SAME trace
+            # The span name has the topic too, e.g. "publish order_paid to food-orders-dead-letter"
+            with tracer.start_as_current_span(f"publish {event.get('event')} to {topic}",
+                                              kind=SpanKind.PRODUCER,
+                                              attributes={"messaging.destination.name": topic,
+                                                          "order.number": key}):
+                self.get_producer().send(topic, key=key, value=event, headers=trace_headers())
+                self.get_producer().flush(timeout=2)
             logger.info("Sent %s for %s to %s", event.get("event"), key, topic)
             return True
         except Exception as error:

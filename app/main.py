@@ -16,6 +16,9 @@ from app.assistant.tracing import turn_on_tracing     # NEW (RAG step R5)
 from app.security_headers import add_security_headers  # NEW (#12)
 from app.metrics import record_request_metrics          # NEW (#105)
 from app.database_errors import DATABASE_DOWN_ERRORS, database_down_handler   # NEW (#122)
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor   # NEW (step 47)
+from app.database import engine                                         # NEW (step 47)
+from app.telemetry import instrument_libraries, start_tracing           # NEW (step 47)
 
 
 # NEW (#32) LIFESPAN: code that runs once when the API starts (before "yield")
@@ -28,6 +31,9 @@ async def lifespan(app: FastAPI):
     # Done here (on start) and not when the file is imported, so the tests (which don't
     # run the lifespan) never send traces.
     turn_on_tracing()
+    # NEW (#105 step 47): OpenTelemetry traces to Tempo, only if OTEL_EXPORTER_OTLP_ENDPOINT
+    # is set in .env. Here (on start), so the tests never send traces.
+    start_tracing("snacktrack-api")
     yield
     live_updates.stop()
 
@@ -59,6 +65,14 @@ app.middleware("http")(record_request_metrics)
 # (see database_errors.py). One handler for each kind of "database down" error.
 for error_class in DATABASE_DOWN_ERRORS:
     app.add_exception_handler(error_class, database_down_handler)
+
+# NEW (#105 step 47): automatic spans for every request, every SQL query and every outside
+# HTTP call (see telemetry.py). /metrics, /health and the live stream are left out: they are
+# called all the time and would bury the interesting traces.
+# exclude_spans: no extra tiny "http send"/"http receive" spans for every chunk of a response
+instrument_libraries(engine)
+FastAPIInstrumentor.instrument_app(app, excluded_urls="metrics,health,api/live/orders",
+                                   exclude_spans=["send", "receive"])
 
 # Add the /api/auth routes from routers/users.py
 app.include_router(users.router)
