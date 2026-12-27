@@ -1,5 +1,5 @@
 # datasources.yml (#105 observability)
-# PROVISIONING: Grafana reads this file when it starts, so the Prometheus and Tempo
+# PROVISIONING: Grafana reads this file when it starts, so the Prometheus, Tempo and Loki
 # connections already exist (no clicking in Settings). "prometheus" here is the service name in
 # docker-compose.yml: containers reach each other by service name.
 apiVersion: 1
@@ -20,3 +20,31 @@ datasources:
     access: proxy
     url: http://tempo:3200
     editable: false
+    # NEW (step 48): the "Logs for this trace" button on every span in a trace.
+    # It opens Loki with the log lines of ALL programs (API + consumers) that have the
+    # SAME trace ID: the whole story of one order in one list.
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: "-1m" # look a little before and after the span
+        spanEndTimeShift: "5m" # (the consumers' lines can come a few seconds later)
+        customQuery: true
+        # $$ = a real "$" (Grafana would read ${...} as a variable when it loads this file)
+        query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
+
+  # NEW (step 48): Loki, the logs database. Explore > Loki shows the log lines.
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      # The "Trace" button next to a log line: its trace_id opens that trace in Tempo
+      derivedFields:
+        - name: Trace
+          matcherType: label # trace_id is saved next to the line (structured metadata)
+          matcherRegex: trace_id
+          datasourceUid: tempo
+          url: "$${__value.raw}" # $$ = a real "$" (Grafana would read ${...} as a variable)
+          urlDisplayLabel: Open trace in Tempo

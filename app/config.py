@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     # NEW (#105 step 47): where to send TRACES (OpenTelemetry). Tempo in docker-compose listens
     # on http://localhost:4318. Empty = tracing off (the default, and what the tests use).
     otel_exporter_otlp_endpoint: str = ""
+    # NEW (#105 step 48): where to send LOGS. Loki in docker-compose listens on
+    # http://localhost:3100. Empty = logs only in the terminal (the default, used by tests).
+    loki_url: str = ""
     model_config = SettingsConfigDict(env_file=".env")
 
 

@@ -19,6 +19,7 @@ from app.database_errors import DATABASE_DOWN_ERRORS, database_down_handler   # 
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor   # NEW (step 47)
 from app.database import engine                                         # NEW (step 47)
 from app.telemetry import instrument_libraries, start_tracing           # NEW (step 47)
+from app.loki_logs import start_logging                                  # NEW (step 48)
 
 
 # NEW (#32) LIFESPAN: code that runs once when the API starts (before "yield")
@@ -26,6 +27,9 @@ from app.telemetry import instrument_libraries, start_tracing           # NEW (s
 # On start: begin watching Kafka for order changes, for the live order pages.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # NEW (#105 step 48): log lines to Loki too (with the trace ID), only if LOKI_URL is
+    # set in .env. First, so the start-up lines below are sent as well.
+    start_logging("snacktrack-api")
     live_updates.start(settings.kafka_bootstrap_servers)
     # NEW (RAG step R5): LangSmith tracing for the assistant, only if switched on in .env.
     # Done here (on start) and not when the file is imported, so the tests (which don't

@@ -16,6 +16,7 @@
 from datetime import datetime, timezone
 
 from app.models.order import order_number
+from app.telemetry import tracer                         # NEW (step 48)
 
 # What comes after each status (Rules 4 and 5)
 NEXT_STATUS = {"preparing": "out_for_delivery", "out_for_delivery": "delivered"}
@@ -49,7 +50,13 @@ class OrderStatusService:
         moved = 0
         # Rules 4 and 5: the repository finds the orders whose pickup / delivery time has passed
         for order in self.order_repo.list_due_to_move(self.utc_now()):
-            self.change_status(order, NEXT_STATUS[order.status])
+            # NEW (#105 step 48): a timed move is not started by a request or an event, so it
+            # starts its OWN trace, e.g. "move ST-10004 to out_for_delivery". The consumers
+            # that read the event it publishes join this trace, and the log lines get its ID.
+            with tracer.start_as_current_span(
+                    f"move {order_number(order.id)} to {NEXT_STATUS[order.status]}",
+                    attributes={"order.number": order_number(order.id)}):
+                self.change_status(order, NEXT_STATUS[order.status])
             moved += 1
         return moved
 

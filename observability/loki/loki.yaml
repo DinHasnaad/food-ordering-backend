@@ -1,0 +1,45 @@
+# loki.yaml (#105 observability, step 48)
+# Loki = the LOGS database (made by Grafana Labs, like Grafana and Tempo). Every SnackTrack
+# program sends its log lines here with OTLP (the OpenTelemetry protocol) on port 3100,
+# at /otlp/v1/logs. Each line keeps the trace ID of the request or Kafka event it belongs
+# to, so Grafana can jump from a trace in Tempo to its log lines, and back.
+# Local demo setup: one Loki, logs saved on its own disk (the loki-data volume).
+
+auth_enabled: false # one user only (no tenants) on the laptop
+
+server:
+  http_listen_port: 3100 # programs send logs here; Grafana reads them here
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem: # save on the container's disk (no cloud storage)
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1 # one copy (fine for a laptop, not for production)
+  ring:
+    kvstore:
+      store: inmemory
+
+limits_config:
+  allow_structured_metadata: true # keeps trace_id / span_id next to each log line
+  retention_period: 336h # keep logs for 14 days (same as Tempo's traces)
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true # really delete logs older than retention_period
+  delete_request_store: filesystem
+
+schema_config:
+  configs:
+    - from: 2026-01-01
+      store: tsdb # Loki's current index format
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+analytics:
+  reporting_enabled: false # don't send usage statistics to Grafana Labs
