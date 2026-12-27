@@ -13,10 +13,12 @@
 #               http://localhost:3000 (the "SnackTrack API" dashboard is already there)
 #   tempo      - NEW (#105 step 47): the TRACES database. The programs send their spans to
 #               localhost:4318; Grafana shows them (Explore > Tempo)
+#   loki       - NEW (#105 step 48): the LOGS database. The programs send their log lines
+#               (with the trace ID) to localhost:3100; Grafana shows them (Explore > Loki)
 # PostgreSQL is NOT here: it keeps running on the laptop as before (orders and money stay there).
 #
 # Start:  docker compose up -d      (-d = in the background)
-# Check:  docker compose ps         (all 5 should say "running")
+# Check:  docker compose ps         (every container should say "running")
 # Stop:   docker compose down       (add -v to also delete the saved data)
 
 services:
@@ -131,6 +133,7 @@ services:
     depends_on:
       - prometheus
       - tempo # NEW (step 47)
+      - loki # NEW (step 48)
 
   # NEW (#105 step 47): Tempo, the traces database (see observability/tempo/tempo.yaml)
   tempo:
@@ -147,6 +150,19 @@ services:
       - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo-data:/var/tempo
 
+  # NEW (#105 step 48): Loki, the logs database (see observability/loki/loki.yaml)
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: snacktrack-loki
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    # Local demo only: run as root so Loki can write to the loki-data volume (same as Tempo)
+    user: "0"
+    ports:
+      - "3100:3100" # the programs send log lines here (OTLP), Grafana reads them here
+    volumes:
+      - ./observability/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+
 # Named volumes: Docker stores the data here, outside the containers
 volumes:
   kafka-data:
@@ -155,3 +171,4 @@ volumes:
   prometheus-data:
   grafana-data:
   tempo-data:
+  loki-data:

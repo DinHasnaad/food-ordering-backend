@@ -25,6 +25,7 @@ from app.metrics import CONSUMER_METRICS_PORTS, DEAD_LETTER_MESSAGES   # NEW (#1
 from app.database import engine                                        # NEW (step 47)
 from app.telemetry import (context_from_headers, instrument_libraries,  # NEW (step 47)
                            start_tracing, tracer)
+from app.loki_logs import start_logging                                 # NEW (step 48)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +87,9 @@ def run_idle_safely(on_idle, group_id: str) -> bool:
 def run(group_id: str, handle, on_idle=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     logging.getLogger("kafka").setLevel(logging.ERROR)    # hide kafka-python's chatter
+    # NEW (step 48): the same log lines also go to Loki (if LOKI_URL is set in .env),
+    # under this consumer's name, e.g. "status-mover"
+    start_logging(group_id)
     # NEW (#105): start this consumer's metrics page (a tiny web server in the background).
     # addr 127.0.0.1 = only this laptop can open it (no Windows Firewall pop-up).
     if group_id in METRICS_PORTS:
@@ -113,8 +117,6 @@ def run(group_id: str, handle, on_idle=None):
             batches = consumer.poll(timeout_ms=1000)
             for records in batches.values():
                 for record in records:
-                    logger.info("%s read %s for %s", group_id, record.value.get("event"),
-                                record.key)
                     # NEW (step 47): continue the trace that came in the event's headers,
                     # so this work appears UNDER the API request that sent the event
                     with tracer.start_as_current_span(
@@ -122,6 +124,9 @@ def run(group_id: str, handle, on_idle=None):
                             context=context_from_headers(record.headers),
                             kind=SpanKind.CONSUMER,
                             attributes={"order.number": str(record.key)}):
+                        # (step 48: logged INSIDE the span, so the line gets the trace ID)
+                        logger.info("%s read %s for %s", group_id, record.value.get("event"),
+                                    record.key)
                         handle_with_retry(record.value, handle, publisher, group_id)
             if batches:
                 consumer.commit()           # Kafka now knows this group has done these
