@@ -15,11 +15,16 @@ import time
 
 from kafka import KafkaConsumer
 from prometheus_client import start_http_server     # NEW (#105)
+from opentelemetry import trace                       # NEW (step 47)
+from opentelemetry.trace import SpanKind             # NEW (step 47)
 from kafka.serializer import DefaultSerializer, JsonSerializer
 
 from app.config import settings
 from app.event_publisher import DEAD_LETTER_TOPIC, ORDER_TOPIC, KafkaEventPublisher
 from app.metrics import CONSUMER_METRICS_PORTS, DEAD_LETTER_MESSAGES   # NEW (#105)
+from app.database import engine                                        # NEW (step 47)
+from app.telemetry import (context_from_headers, instrument_libraries,  # NEW (step 47)
+                           start_tracing, tracer)
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +48,8 @@ def handle_with_retry(event: dict, handle, publisher, group_id: str,
         except Exception as error:
             logger.warning("%s: attempt %d of %d failed for %s: %s", group_id, attempt,
                            MAX_ATTEMPTS, event.get("order_number"), error)
+            # NEW (step 47): each failed try shows on the trace in Tempo (with the error)
+            trace.get_current_span().record_exception(error, attributes={"attempt": attempt})
             last_error = error
             if attempt < MAX_ATTEMPTS:
                 time.sleep(wait_seconds)
@@ -52,6 +59,8 @@ def handle_with_retry(event: dict, handle, publisher, group_id: str,
                       {**event, "error": str(last_error), "failed_in": group_id},
                       topic=DEAD_LETTER_TOPIC)
     DEAD_LETTER_MESSAGES.labels(group_id).inc()      # NEW (#105): count it for Grafana
+    # NEW (step 47): mark this consumer's span as FAILED, so Tempo shows it in red
+    trace.get_current_span().set_status(trace.Status(trace.StatusCode.ERROR, "sent to dead letter"))
     logger.error("%s: sent %s to %s", group_id, event.get("order_number"), DEAD_LETTER_TOPIC)
     return False
 
@@ -82,6 +91,10 @@ def run(group_id: str, handle, on_idle=None):
     if group_id in METRICS_PORTS:
         start_http_server(METRICS_PORTS[group_id], addr="127.0.0.1")
         logger.info("%s metrics on http://localhost:%d/metrics", group_id, METRICS_PORTS[group_id])
+    # NEW (step 47): traces. The consumer group name (e.g. "status-mover") is the
+    # program's name in Grafana Tempo.
+    instrument_libraries(engine)
+    start_tracing(group_id)
     publisher = KafkaEventPublisher(settings.kafka_bootstrap_servers)
     consumer = KafkaConsumer(
         ORDER_TOPIC,
@@ -102,7 +115,14 @@ def run(group_id: str, handle, on_idle=None):
                 for record in records:
                     logger.info("%s read %s for %s", group_id, record.value.get("event"),
                                 record.key)
-                    handle_with_retry(record.value, handle, publisher, group_id)
+                    # NEW (step 47): continue the trace that came in the event's headers,
+                    # so this work appears UNDER the API request that sent the event
+                    with tracer.start_as_current_span(
+                            f"{group_id} handle {record.value.get('event')}",
+                            context=context_from_headers(record.headers),
+                            kind=SpanKind.CONSUMER,
+                            attributes={"order.number": str(record.key)}):
+                        handle_with_retry(record.value, handle, publisher, group_id)
             if batches:
                 consumer.commit()           # Kafka now knows this group has done these
             if on_idle is not None:

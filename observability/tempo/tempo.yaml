@@ -1,0 +1,25 @@
+# tempo.yaml (#105 observability, step 47)
+# Tempo = the TRACES database (made by Grafana Labs, like Grafana). Every SnackTrack
+# program sends its spans here using OTLP, the OpenTelemetry protocol, on port 4318.
+# Grafana then reads them from port 3200 (see the Tempo data source).
+# Local demo setup: one Tempo, traces saved on its own disk (the tempo-data volume),
+# kept for 14 days (Tempo's default).
+
+server:
+  http_listen_port: 3200 # Grafana reads traces here
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4318 # the programs send traces here (OTLP over HTTP)
+
+storage:
+  trace:
+    backend: local # save on the container's disk (no cloud storage)
+    local:
+      path: /var/tempo/traces
+    wal:
+      path: /var/tempo/wal # write-ahead log: new spans land here first
+

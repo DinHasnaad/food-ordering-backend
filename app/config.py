@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # Empty = the default (US) LangSmith. An account made on eu.smith.langchain.com needs
     # LANGSMITH_ENDPOINT=https://eu.api.smith.langchain.com (else LangSmith answers 403)
     langsmith_endpoint: str = ""
+    # NEW (#105 step 47): where to send TRACES (OpenTelemetry). Tempo in docker-compose listens
+    # on http://localhost:4318. Empty = tracing off (the default, and what the tests use).
+    otel_exporter_otlp_endpoint: str = ""
     model_config = SettingsConfigDict(env_file=".env")
 
 
