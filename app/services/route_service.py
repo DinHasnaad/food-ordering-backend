@@ -66,7 +66,8 @@ class RouteService:
             # Rule 4: straight line from the restaurant to the customer
             logger.warning("Straight-line route for %s: %s", order_number(order.id), error)
             points = [list(restaurant), [lat, lng]]
-            miles = order.delivery_miles       # the "as the crow flies" miles from payment
+            # the "as the crow flies" miles from payment, rounded like the road miles
+            miles = round(order.delivery_miles, 2) if order.delivery_miles is not None else None
             source = "straight"
         # Rule 5: save everything together (one commit)
         self.order_repo.save_route(order, lat, lng, points, source, miles)

@@ -10,8 +10,10 @@ import requests
 
 from app.circuit_breaker import CircuitBreaker
 
-# "cycling-regular" = the route a bicycle can ride (our riders use e-bikes)
-ROUTE_URL = "https://api.openrouteservice.org/v2/directions/cycling-regular/geojson"
+# "cycling-regular" = the route a bicycle can ride (our riders use e-bikes).
+# ORS moved to the HeiGIT host in late 2026: the old api.openrouteservice.org answers
+# 410 Gone. Same path after /openrouteservice, same key.
+ROUTE_URL = "https://api.heigit.org/openrouteservice/v2/directions/cycling-regular/geojson"
 TIMEOUT_SECONDS = 5          # give up on ORS after 5 seconds
 METRES_PER_MILE = 1609.344
 
