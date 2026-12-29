@@ -116,6 +116,22 @@ class OrderRepository(BaseRepository):
         self.db.refresh(order)
         return order
 
+    # NEW (#128): save the customer's point and the rider's route, all in one commit
+    def save_route(self, order: Order, lat: float, lng: float, points: list,
+                   source: str, miles: float | None):
+        try:
+            order.delivery_lat = lat
+            order.delivery_lng = lng
+            order.route_points = points
+            order.route_source = source
+            order.route_miles = miles
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.db.refresh(order)
+        return order
+
     # NEW (#32): orders whose next step is due:
     #   preparing        AND pickup_at has passed             -> rider picks it up
     #   out_for_delivery AND estimated_delivery_at has passed -> at the door

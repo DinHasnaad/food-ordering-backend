@@ -5,6 +5,7 @@
 # charged even if the restaurant changes its menu later.
 
 from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy.dialects.postgresql import JSONB          # NEW (#128)
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -57,6 +58,15 @@ class Order(Base):
     promised_at = Column(DateTime(timezone=True), nullable=True)
     # NEW (#34): when the customer cancelled the order. Empty = not cancelled.
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    # NEW (#128 live rider map): planned ONCE by the status mover when the order is paid.
+    # All empty until then (and for orders from before #128, which simply show no map).
+    delivery_lat = Column(Float, nullable=True)          # the customer's point on the map
+    delivery_lng = Column(Float, nullable=True)
+    # The route as a list of [lat, lng] points along the streets. JSONB = PostgreSQL keeps
+    # it as JSON (one list per order, always read and written whole, never searched)
+    route_points = Column(JSONB, nullable=True)
+    route_source = Column(String(10), nullable=True)     # "road" or "straight" (fallback)
+    route_miles = Column(Float, nullable=True)
 
     # order.restaurant = the restaurant row (many orders -> one restaurant) (NEW, #33)
     restaurant = relationship("Restaurant")
