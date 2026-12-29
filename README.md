@@ -2,123 +2,200 @@
 
 _Every restaurant, every cuisine, tracked to your door._
 
-SnackTrack is a food ordering website, aimed at quick food and snacks, where customers find restaurants near them, order from one restaurant at a time, pay, and follow their order live until it arrives. Restaurant owners manage their own restaurants and menus, and an admin approves them and sets the platform fees.
+SnackTrack is a food ordering website for quick food and snacks. Customers find restaurants near them, order from one restaurant at a time, pay by card (test mode) and follow the order live until it arrives, with a countdown and a rider moving on a street map. Restaurant owners manage their own restaurants and menus, and an admin approves them and sets the platform fees.
 
-This repo is the **backend** (FastAPI + PostgreSQL). The frontend lives in [food-ordering-frontend](https://github.com/DinHasnaad/food-ordering-frontend).
+This repo is the **backend** (FastAPI + PostgreSQL + Kafka). The frontend lives in [food-ordering-frontend](https://github.com/DinHasnaad/food-ordering-frontend) (React + TypeScript + Vite).
 
-## Main features (MVP)
+## Main features
 
-- Find restaurants by browser location or postcode, filtered by cuisine
+**Customers**
+
+- Find restaurants by browser location, postcode or full address (OS Places: type a postcode, pick the house from the list), nearest and quickest first
+- Search restaurants and dishes ("tikka", "vegan wrap") with PostgreSQL full-text search, plus a "Ready fast near you" row
 - Browse menus without an account; sign up or log in (email or Google) only when ordering
-- Dish sizes (for example Small, Medium, Large pizza) and food labels: Vegetarian, Non-veg, Vegan, Halal and Non-halal
-- Allergen information on every dish (the 14 UK allergens, such as nuts, seafood and egg) and a "free from" filter
-- Cart (one restaurant at a time), checkout with a clear price breakup, test card payment
-- Order status moved along automatically by Kafka: Placed, Paid, Preparing, Out for delivery, Delivered
-- **Live delivery countdown** on My orders, worked out from each dish's prep time (set by the restaurant) plus pickup and travel time
-- Ratings: 1 to 5 stars after delivery
-- Three roles: customer, restaurant owner and admin
-- Deployed on AWS (EC2, RDS, S3) with Terraform
+- Dish sizes, diet labels (Vegetarian, Vegan, Non-veg), Halal labels, the 14 UK allergens on every dish and a "Free from" filter
+- Cart (one restaurant at a time), checkout with a clear price breakup and an "Arrives at about" time before paying
+- Card payment with **Stripe in test mode** (no real money)
+- **Live order tracking**: the status moves Paid, Preparing, Out for delivery, Delivered by itself (Kafka), and the page updates without refreshing (Server-Sent Events)
+- **Live countdown** worked out from each dish's prep time (set by the restaurant), rider pickup, ride distance and a 2-minute buffer
+- **Live rider map**: a real street map (Ordnance Survey) with the rider moving along the shortest cycling route (OpenRouteService), in step with the countdown
+- Bell notifications (MongoDB) and order emails ("Order confirmed", "Delivered")
+- Cancel within 2 minutes of paying (or when very late) with an automatic Stripe test refund
+- Ratings: 1 to 5 stars, tags and a comment after delivery
+- **Ask SnackTrack**: an AI assistant (RAG + LangGraph agent) that answers questions about dishes, allergens, delivery and the customer's own order
+- Forgot password with a 6-digit email code (Redis, 10 minutes)
+
+**Restaurant owners** ("Become a partner")
+
+- Add and edit restaurants (address, opening hours, delivery radius) and one photo (Amazon S3)
+- Add dishes with price, sizes, prep time, allergens, labels and an emoji; mark sold out
+- Every new or changed restaurant or dish waits for the admin's approval
+
+**Admin**
+
+- Approve or reject restaurants and dishes (with a reason)
+- Set the service fee %, delivery fee and an optional surcharge (e.g. "Rain surcharge")
+- **System health** page: which part of the system is down, what customers notice and what to do
+
+**Engineering**
+
+- Layers: route, service (numbered business rules), repository (database)
+- Event-driven with Kafka: 3 consumers (status mover, notifications, emails), 3 tries then a dead-letter topic
+- Design for failure: circuit breakers, friendly 503s, consumers catch up after a restart (see the table below)
+- Security: JWT access + refresh tokens, roles, CSRF tokens, rate limits, security headers, CORS
+- Observability: metrics (Prometheus), traces (OpenTelemetry + Tempo) and logs (Loki), all in Grafana
+- AI quality: LangSmith tracing and a Ragas evaluation with a 0.70 pass mark
+- About 350 pytest tests
 
 ## Customer journey (happy path)
 
 1. Anyone can open the website and browse; no account is needed to look around.
-2. The home page shows a search bar. As the customer types their postcode, matching postcodes appear and they pick the right one (or they allow the browser to use their location instead).
-3. Restaurants that deliver to that area are listed, nearest first, with cuisine filters.
-4. The customer opens a restaurant, sees the menu with sizes, diet and halal labels and allergens, and presses Add to cart.
+2. The navbar asks where to deliver: the customer types a postcode and picks their address, or lets the browser use their location.
+3. Restaurants that deliver there are listed, nearest and quickest first, with cuisine chips and a search box.
+4. The customer opens a restaurant, sees the menu with sizes, labels and allergens, and presses Add to cart.
 5. If they are not logged in, they sign up or log in (email or Google) and come straight back with the dish in the cart.
-6. At checkout their address and phone are filled in from their profile, and they see the full price breakup.
-7. They pay with a test (fake) payment and see a green "Order confirmed" banner.
-8. My orders shows a **live countdown**, for example "Arriving in 1:30", ticking every second while the status moves from Preparing to Out for delivery to Delivered.
-9. After delivery they rate the restaurant.
+6. At checkout the address and phone are filled in, and they see the price breakup and the arrival time.
+7. They pay with a Stripe test card and land on the order page with a green "Order confirmed" banner.
+8. The order page shows the countdown ring, the 4 steps ticking by themselves, the bell message and the **Track your rider** map.
+9. They get a "Delivered" email and rate the restaurant.
 
 ## Known limitations
 
-- **Test payment only.** No real card is taken; a test payment service says yes or no, so the full flow can be shown safely. Cash on delivery is deliberately not offered, because it is open to fake orders.
-- **Postcode, not full address.** The search suggests full postcodes (free, from postcodes.io). Picking a house number and street needs paid Royal Mail address data, so the delivery address is typed in once and kept on the profile.
-- **The restaurant is simulated.** A background process moves each order from Preparing to Delivered, so no real restaurant or driver is involved.
-- **Estimated times.** The countdown is an estimate from prep time, pickup and distance, not live traffic. In the demo a speed setting runs the clock faster so a whole order fits in about 2 minutes.
-- **No live driver map.** The customer sees the countdown and status, not a moving driver.
-- **Location needs a secure address.** Browsers only share location on https or localhost, so on a plain http server only the postcode search works.
-- **Internet needed for postcodes.** If postcodes.io is down, the search shows a friendly message instead of failing.
-- **Sample data.** Restaurants, dishes and photos are sample data until real owners add their own.
-- **Cloud costs.** The AWS resources are created with Terraform for the demo and removed afterwards to keep costs down.
+- **Test payments only.** Stripe runs in test mode, so no real card is charged. Cash on delivery is deliberately not offered, because it is open to fake orders.
+- **The restaurant and the rider are simulated.** The status mover (a Kafka consumer) moves each order along at the times worked out at payment, and the rider on the map moves by the clock between pickup and delivery time. A real rider app would send GPS points instead.
+- **Estimated times.** The countdown comes from prep time, pickup and distance, not live traffic. A demo speed setting (admin) runs the clock faster so a whole order fits in a few minutes.
+- **Full addresses need OS Places.** It runs on an OS Data Hub trial key; without a key the site falls back to postcodes only (postcodes.io).
+- **Map limits.** The map only uses the free OS OpenData zoom levels (7 to 16), and OpenRouteService's free plan has a daily limit. If the route service is down, the map draws a straight line.
+- **Location needs a secure address.** Browsers only share location on https or localhost.
+- **Sample data.** Restaurants and dishes come from data migrations until real owners add their own. Dishes use emojis, not photos, to keep the SnackTrack look.
+- **Runs on a laptop for now.** The Kubernetes (EKS) deployment is still being built (see Where it runs).
 
 ## Tech stack
 
-| Area              | Tools                                                 |
-| ----------------- | ----------------------------------------------------- |
-| API               | Python, FastAPI, Pydantic                             |
-| Database          | PostgreSQL, SQLAlchemy, Alembic, MongoDB              |
-| Security          | OAuth2 + JWT, Google login, CORS, CSRF, rate limiting |
-| Events            | Kafka (retry and dead-letter queue)                   |
-| Testing and CI    | pytest, Jenkins, Bandit, pip-audit                    |
-| Running and cloud | Docker Compose, AWS (EC2, RDS, S3), Terraform         |
+| Area              | Tools                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| API               | Python, FastAPI, Pydantic                                                               |
+| Databases         | PostgreSQL (SQLAlchemy, Alembic, full-text search), MongoDB, Redis, pgvector            |
+| Security          | OAuth2 + JWT, refresh tokens, Google login, CSRF, rate limiting, security headers, CORS |
+| Events and live   | Kafka (retry + dead-letter topic), Server-Sent Events                                   |
+| Outside services  | Stripe (test mode), OS Places, OS Maps API, OpenRouteService, postcodes.io, Amazon S3   |
+| AI assistant      | OpenAI, LangChain, LangGraph, LangSmith, Ragas                                          |
+| Observability     | Prometheus, Grafana, OpenTelemetry, Tempo, Loki                                         |
+| Emails            | SMTP, Mailpit (fake inbox for development)                                              |
+| Testing           | pytest                                                                                  |
+| Running and cloud | Docker Compose; AWS (S3, EKS) with Terraform and GitHub Actions in `snacktrack-infra`   |
 
 ## Epics
 
-| Epic                          | What it covers                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------ |
-| 1. Sign up, login and profile | accounts, login, roles                                                               |
-| 2. Restaurants and menus      | location, restaurants, menus, sizes, labels, allergens, search, ratings              |
-| 3. Checkout                   | cart, orders, price breakup, payment, live status and countdown                      |
-| 4. Restaurant owner and admin | owner tools (menus, prices, prep times, allergens, photos), approvals, platform fees |
-| 5. AWS deployment             | safe AWS setup, Terraform, deploy                                                    |
+| Epic                          | What it covers                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| 1. Sign up, login and profile | accounts, login, Google, roles, forgot password                                            |
+| 2. Restaurants and menus      | location and addresses, restaurants, menus, sizes, labels, allergens, search, ratings      |
+| 3. Checkout                   | cart, orders, price breakup, payment, cancel and refund, live status, countdown, rider map |
+| 4. Restaurant owner and admin | owner tools (restaurants, dishes, photos), approvals, platform fees                        |
+| 5. AWS deployment             | safe AWS setup (SSO, OIDC), Terraform, Kubernetes on EKS                                   |
 
 ## Sprints
 
-| Sprint | Goal                            | Dates                     |
-| ------ | ------------------------------- | ------------------------- |
-| 1      | Customer can sign up and browse | 9 to 16 Dec 2026          |
-| 2      | Customer can order and pay      | 17 to 24 Dec 2026         |
-| 3      | Owner, admin and AWS            | 25 Dec 2026 to 5 Jan 2027 |
+| Sprint | Goal                                           | Dates                     |
+| ------ | ---------------------------------------------- | ------------------------- |
+| 1      | Customer can sign up and browse                | 9 to 16 Dec 2026          |
+| 2      | Customer can order and pay                     | 17 to 24 Dec 2026         |
+| 3      | Owner, admin, AI assistant, observability, AWS | 25 Dec 2026 to 5 Jan 2027 |
 
 Every story is a GitHub issue with acceptance criteria, an epic label and a sprint milestone. See the [issues](https://github.com/DinHasnaad/food-ordering-backend/issues) and [milestones](https://github.com/DinHasnaad/food-ordering-backend/milestones).
 
-## Run it on your laptop
+## Run it on your laptop (Windows, PowerShell)
 
-You need Python, PostgreSQL and a free Stripe account in test mode.
+You need Python, PostgreSQL (database `food_ordering`), Docker Desktop and Node.js (for the frontend). For the full step-by-step guide see [How_to_Run.md](How_to_Run.md).
 
-1.  Make a virtual environment and install the packages:
+1. Make a virtual environment and install the packages:
 
-```
+   ```
+   python -m venv .venv
+   .venv\Scripts\Activate.ps1
+   python -m pip install -r requirements.txt
+   ```
 
-python -m venv .venv
+2. Copy `.env.example` to `.env` and fill in your own values. `.env` holds secrets, so it is never committed.
 
-.venv\Scripts\Activate.ps1
+   | Setting                                                   | What it is                                          |
+   | --------------------------------------------------------- | --------------------------------------------------- |
+   | `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` | The PostgreSQL login and database                   |
+   | `JWT_SECRET_KEY`                                          | A long random secret used to sign login tokens      |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                | From Google Cloud, for "Continue with Google"       |
+   | `STRIPE_SECRET_KEY`                                       | Stripe **test** secret key (starts `sk_test_`)      |
+   | `OS_PLACES_API_KEY`, `OS_MAPS_API_KEY`                    | OS Data Hub key (addresses and map pictures)        |
+   | `ORS_API_KEY`                                             | OpenRouteService key (the rider's route)            |
+   | `OPENAI_API_KEY`, `LANGSMITH_*`                           | The AI assistant and its tracing                    |
+   | `ADMIN_EMAIL`, `ADMIN_PASSWORD`                           | The one admin account, made by a data migration     |
+   | `AWS_REGION`, `AWS_PROFILE`, `S3_PHOTOS_BUCKET`           | Restaurant photos in S3 (empty bucket = photos off) |
+   | `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOKI_URL`                 | Traces and logs (empty = off)                       |
 
-python -m pip install -r requirements.txt
+3. Start the containers (Kafka, Kafka UI, MongoDB, Redis, Mailpit, knowledge database, Prometheus, Grafana, Tempo, Loki):
 
-```
+   ```
+   docker compose up -d
+   ```
 
-2.  Create an empty PostgreSQL database called `food_ordering`.
-3.  Copy `.env.example` to a new file called `.env` and fill in your own values:
+4. Build the tables and sample data, and load the assistant's knowledge:
 
-| Setting | What it is |
+   ```
+   python -m alembic upgrade head
+   python -m app.assistant.ingest
+   ```
 
-| --- | --- |
+5. Start everything with one command (API, 3 consumers and the frontend, each in its own window). `-Quick` starts only the API and the frontend:
 
-| `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` | Your PostgreSQL login and database |
+   ```
+   .\scripts\start-snacktrack.ps1
+   ```
 
-| `JWT_SECRET_KEY` | A long random secret used to sign login tokens |
+   Or by hand: `python -m uvicorn app.main:app --reload --timeout-graceful-shutdown 3`, `python -m consumers.status_mover`, `python -m consumers.notifications`, `python -m consumers.emails`.
 
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From Google Cloud, for "Continue with Google" |
+6. Run the tests: `python -m pytest`. The assistant's quality check: `python -m evaluation.run_ragas` (needs `requirements-eval.txt`, about 5 minutes).
 
-| `STRIPE_SECRET_KEY` | Stripe **test** secret key (starts `sk_test_`) |
+**Test payments:** card `4242 4242 4242 4242` always succeeds and `4000 0000 0000 0002` is always declined. Use any future expiry date and any 3-digit security code.
 
-`.env` holds secrets, so it is never committed to GitHub. 4.
-Build the tables and sample data: `python -m alembic upgrade head` 5.
-Start the API: `python -m uvicorn app.main:app --reload`, then open http://127.0.0.1:8000/docs 6.
-Run the tests: `python -m pytest`
-**Test payments:** card `4242 4242 4242 4242` always succeeds and `4000 0000 0000 0002` is always declined. Use any future expiry date and any 3-digit security code. No real money is taken.
+| Address                    | What                           |
+| -------------------------- | ------------------------------ |
+| http://localhost:5173      | SnackTrack (frontend)          |
+| http://127.0.0.1:8000/docs | API docs (Swagger)             |
+| http://localhost:8085      | Kafka UI (topics and messages) |
+| http://localhost:8025      | Mailpit (the order emails)     |
+| http://localhost:3000      | Grafana (admin / admin)        |
 
 ## How the code is organised
 
-Route (takes the request) → Service (business rules) → Repository (talks to the database), with one file per epic in each layer.
+Route (takes the request) → Service (business rules, numbered "Rule 1", "Rule 2" ...) → Repository (talks to the database). Outside services (Stripe, OS, OpenRouteService, postcodes.io, S3) each have their own client file behind a circuit breaker.
+
+| Folder              | What is in it                                                               |
+| ------------------- | --------------------------------------------------------------------------- |
+| `app/routers/`      | Customer routes (auth, restaurants, cart, orders, map, live stream, health) |
+| `app/services/`     | Business rules (checkout, cancel, status, route, emails, search ...)        |
+| `app/repositories/` | Database queries (PostgreSQL and MongoDB)                                   |
+| `app/restaurant/`   | Restaurant owner routes, rules and schemas                                  |
+| `app/admin/`        | Admin approvals, fee settings and System health                             |
+| `app/assistant/`    | Ask SnackTrack: knowledge store, tools, LangGraph agent                     |
+| `consumers/`        | Kafka consumers: status mover, notifications, emails                        |
+| `alembic/`          | Database migrations (tables and sample data)                                |
+| `knowledge/`        | The assistant's policy documents                                            |
+| `evaluation/`       | Ragas questions and the evaluation script                                   |
+| `observability/`    | Prometheus, Grafana, Tempo and Loki set-up files                            |
+| `tests/`            | pytest tests (fakes for outside services)                                   |
+
+### One order, start to finish
+
+1. **Checkout** (`checkout_service.py`): the order, its dishes and the Stripe payment are saved in one transaction, and the countdown times are worked out.
+2. **Payment confirmed** (`routers/orders.py`): Stripe says yes, the cart is emptied and an `order_paid` event goes to Kafka (topic `food-orders`).
+3. **Status mover** (`consumers/status_mover.py`): plans the rider's route (`route_service.py`), then moves the order to Preparing, Out for delivery and Delivered at the saved times, sending an event each time.
+4. **Notifications and emails** (`consumers/notifications.py`, `consumers/emails.py`): write the bell message to MongoDB and send the emails.
+5. **Live page** (`live_updates.py`, `routers/live.py`): every event is pushed to the open order page, which reloads straight away.
 
 ## Where it runs
 
-- **While it is being built (Sprints 1 and 2):** on the developer's laptop, with Docker Compose starting the database, Kafka, the backend and the consumers.
-- **Final version (Sprint 3):** on AWS in the London region: the backend on EC2, the database on RDS and dish photos in S3, all created with Terraform.
+- **Now:** on the developer's laptop. PostgreSQL is installed on Windows; everything else runs in Docker Compose. Restaurant photos are in a real, private S3 bucket (London region).
+- **Next (Sprint 3):** Kubernetes on Amazon EKS in the London region. The cluster is created with Terraform from a separate repo (`snacktrack-infra`) by a GitHub Actions pipeline that logs in to AWS with OIDC (no stored keys). The cluster is destroyed after each use to keep costs down.
 
 ## What happens when a part fails
 
@@ -134,6 +211,8 @@ SnackTrack is built so that one part failing does not take the whole shop down (
 | Redis                                                  | Forgot password doesn't work                           | Clear 503 message; everything else works                                                                                           | `docker compose up -d redis`                                                 |
 | Stripe                                                 | Can't pay right now                                    | 503 "try again"; nothing saved or charged. A payment taken but not saved is checked with Stripe again, so nothing is charged twice | Check the Stripe status page / dashboard                                     |
 | postcodes.io / OS Places                               | Less exact addresses                                   | Circuit breaker stops calling it; falls back to the postcode area                                                                  | Nothing; it recovers by itself                                               |
+| OpenRouteService (rider route)                         | The map shows a straight line instead of the streets   | Circuit breaker; route source saved as "straight", the rider still moves with the countdown                                        | Check `ORS_API_KEY`; new orders get the street route again                   |
+| OS Maps API (map pictures)                             | Grey squares on the rider map                          | Only the map tiles answer 503; the countdown, steps and rider still work                                                           | Check `OS_MAPS_API_KEY`                                                      |
 | OpenAI / knowledge database                            | The assistant is unavailable                           | Only the assistant answers 503                                                                                                     | Check the OpenAI key / `docker compose up -d knowledge-db`                   |
 | Prometheus, Grafana, Tempo or Loki                     | Nothing                                                | The app carries on; metrics, traces and logs are sent in the background and are simply missing for that time                       | `docker compose up -d`                                                       |
 
