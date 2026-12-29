@@ -71,11 +71,12 @@ for error_class in DATABASE_DOWN_ERRORS:
     app.add_exception_handler(error_class, database_down_handler)
 
 # NEW (#105 step 47): automatic spans for every request, every SQL query and every outside
-# HTTP call (see telemetry.py). /metrics, /health and the live stream are left out: they are
-# called all the time and would bury the interesting traces.
+# HTTP call (see telemetry.py). /metrics, /health, the live stream and the map tiles (#128)
+# are left out: they are called all the time and would bury the interesting traces.
 # exclude_spans: no extra tiny "http send"/"http receive" spans for every chunk of a response
 instrument_libraries(engine)
-FastAPIInstrumentor.instrument_app(app, excluded_urls="metrics,health,api/live/orders",
+FastAPIInstrumentor.instrument_app(app,
+                                   excluded_urls="metrics,health,api/live/orders,api/map/tiles",
                                    exclude_spans=["send", "receive"])
 
 # Add the /api/auth routes from routers/users.py
@@ -105,3 +106,6 @@ from app.admin import router as admin_review_router   # NEW (#47): the admin/ fo
 app.include_router(admin_review_router.router)  # NEW: /api/admin/pending + approve/reject restaurants and dishes (#47)
 from app.routers import health
 app.include_router(health.router)       # NEW: GET /health and GET /metrics (#105)
+
+from app.routers import map_tiles
+app.include_router(map_tiles.router)    # NEW: GET /api/map/tiles/... map pictures (#128)

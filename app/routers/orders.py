@@ -28,6 +28,9 @@ from app.services.cancel_service import CancelService, CannotCancelError   # NEW
 from app.services.cancel_service import OrderNotFoundError as CancelOrderNotFoundError
 from app.services.checkout_service import (CheckoutError, CheckoutService, OrderNotFoundError,
                                            PaymentFailedError)
+from app.schemas.order import OrderMapOut                                    # NEW (#128)
+from app.services.route_service import OrderNotFoundError as MapOrderNotFoundError
+from app.services.route_service import RouteService                         # NEW (#128)
 
 router = APIRouter(prefix="/api", tags=["Checkout and orders"])
 
@@ -165,3 +168,19 @@ def cancel_order(order_id: int,
         raise HTTPException(status_code=400, detail=str(error))
     except PaymentServiceError as error:
         raise HTTPException(status_code=503, detail=str(error))
+
+
+# NEW (#128): the RouteService for the map endpoint. Only map_for() is used here
+# (it reads the saved route), so it needs no postcode or route client.
+def get_route_service(db: Session = Depends(get_db)) -> RouteService:
+    return RouteService(OrderRepository(db), postcode_client=None, route_client=None)
+
+
+# NEW (#128): GET /api/orders/12/map -> restaurant, customer and the rider's route
+@router.get("/orders/{order_id}/map", response_model=OrderMapOut)
+def order_map(order_id: int, user: dict = Depends(get_current_user),
+              service: RouteService = Depends(get_route_service)):
+    try:
+        return service.map_for(user["id"], order_id)
+    except MapOrderNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))

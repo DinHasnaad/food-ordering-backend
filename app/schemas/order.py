@@ -155,3 +155,26 @@ class BellNotificationOut(BaseModel):
 class BellOut(BaseModel):
     unread_count: int
     notifications: list[BellNotificationOut]
+
+
+# NEW (#128): one point on the rider map, e.g. the restaurant or the customer's door
+class MapPoint(BaseModel):
+    lat: float
+    lng: float
+    label: str                      # shown next to the marker, e.g. "Wrap Rapid"
+
+
+# NEW (#128): GET /api/orders/{id}/map -> everything the order page needs to draw the map.
+# The browser works out where the rider is from pickup_at, estimated_delivery_at and
+# server_time (the rider is simulated from the countdown times).
+class OrderMapOut(BaseModel):
+    order_id: int
+    status: str
+    restaurant: MapPoint
+    customer: MapPoint | None       # None = no map (the postcode couldn't be found)
+    route: list[list[float]]        # [[lat, lng], ...] along the streets; [] = not planned yet
+    route_source: str | None        # "road" (real streets) / "straight" (fallback) / None
+    route_miles: float | None
+    pickup_at: datetime | None
+    estimated_delivery_at: datetime | None
+    server_time: datetime

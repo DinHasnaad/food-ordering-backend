@@ -91,6 +91,12 @@ class Settings(BaseSettings):
     # NEW (#105 step 48): where to send LOGS. Loki in docker-compose listens on
     # http://localhost:3100. Empty = logs only in the terminal (the default, used by tests).
     loki_url: str = ""
+    # NEW (#128 live rider map): OpenRouteService key (free) for the shortest cycling route.
+    # Empty = the map shows a straight line instead.
+    ors_api_key: str = ""
+    # NEW (#128): OS Maps API key for the map pictures (tiles). The same OS Data Hub key as
+    # OS Places works, once OS Maps API is added to that project. Empty = no map tiles.
+    os_maps_api_key: str = ""
     model_config = SettingsConfigDict(env_file=".env")
 
 
