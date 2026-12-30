@@ -2,6 +2,7 @@
 # The restaurant owner's own restaurants: /api/owner/restaurants
 # NEW (#45): and their dishes: /api/owner/restaurants/{restaurant_id}/dishes
 # NEW (#46): and the restaurant photo: /api/owner/restaurants/{restaurant_id}/photo...
+# NEW (owner orders): and today's orders for their restaurants (read-only): /api/owner/orders
 # require_role("restaurant_owner") -> a customer or admin gets 403 before any of this runs.
 # Every route that changes data also needs the CSRF token (#12).
 
@@ -13,10 +14,12 @@ from app.database import get_db
 from app.dependencies import require_role
 from app.photo_storage import PhotoStorageError, get_photo_storage   # NEW (#46)
 from app.postcode_client import PostcodeClient
+from app.repositories.order_repository import OrderRepository           # NEW (owner orders)
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.routers.location import postcode_breaker      # the SAME circuit breaker as the postcode search
 from app.restaurant.schemas import AvailabilityIn, DishIn, OwnerDishOut, OwnerRestaurantOut, RestaurantIn
 from app.restaurant.schemas import PhotoSaveIn, PhotoUploadIn, PhotoUploadOut      # NEW (#46)
+from app.restaurant.schemas import OwnerOrdersOut                                 # NEW (owner orders)
 from app.restaurant.service import (BadPhotoError, BadPostcodeError, DishNotFoundError, NotYourRestaurantError,
                                     OwnerRestaurantNotFoundError, OwnerService, PhotosOffError,
                                     PostcodeLookupDownError)
@@ -28,7 +31,9 @@ owner_only = require_role("restaurant_owner")
 
 def get_owner_service(db: Session = Depends(get_db)) -> OwnerService:
     # CHANGED (#46): + the S3 photo storage (None when S3_PHOTOS_BUCKET is empty in .env)
-    return OwnerService(RestaurantRepository(db), PostcodeClient(postcode_breaker), get_photo_storage())
+    # CHANGED (owner orders): + the order repository for the Orders tab
+    return OwnerService(RestaurantRepository(db), PostcodeClient(postcode_breaker), get_photo_storage(),
+                        order_repo=OrderRepository(db))
 
 
 # Turns the service's errors into HTTP answers (shared by the routes below)
@@ -166,5 +171,17 @@ def save_photo(restaurant_id: int, data: PhotoSaveIn, user: dict = Depends(owner
                service: OwnerService = Depends(get_owner_service)):
     try:
         return OwnerRestaurantOut.of(service.save_photo(user["id"], restaurant_id, data.key))
+    except OWNER_ERRORS as error:
+        raise to_http_error(error)
+
+
+# NEW (owner orders): GET /api/owner/orders            -> today's orders for all my restaurants
+#                     GET /api/owner/orders?restaurant_id=12 -> only that restaurant's
+# Read-only (a GET), so no CSRF token needed.
+@router.get("/orders", response_model=OwnerOrdersOut)
+def my_orders(restaurant_id: int | None = None, user: dict = Depends(owner_only),
+              service: OwnerService = Depends(get_owner_service)):
+    try:
+        return service.my_orders(user["id"], restaurant_id)
     except OWNER_ERRORS as error:
         raise to_http_error(error)
