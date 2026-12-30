@@ -2,6 +2,7 @@
 # What a restaurant owner SENDS when adding or editing a restaurant or a dish, and what we SEND BACK.
 
 import re
+from datetime import datetime     # NEW (owner orders)
 from decimal import Decimal          # NEW (#45): exact money, like the Numeric price column
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -182,3 +183,38 @@ class PhotoUploadOut(BaseModel):
 # Step 2: "the upload worked, use this photo": {"key": "restaurants/12/3f9a...jpg"}
 class PhotoSaveIn(BaseModel):
     key: str = Field(max_length=300)
+
+
+# NEW (owner orders): one dish line on an order, as the kitchen needs it
+class OwnerOrderItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    size_name: str | None
+    quantity: int
+    prep_minutes: int
+
+
+# NEW (owner orders): one order on the owner's Orders tab.
+# No customer name, address or phone: the kitchen doesn't need them (only the rider would),
+# so only the postcode AREA is shown (Rule 17).
+class OwnerOrderOut(BaseModel):
+    id: int
+    order_number: str                 # e.g. "ST-10030"
+    restaurant_id: int
+    restaurant_name: str
+    status: str                       # paid / preparing / out_for_delivery / delivered / cancelled
+    paid_at: datetime
+    ready_at: datetime | None         # when the food should be ready for the rider
+    pickup_at: datetime | None        # when the rider collects it
+    cancelled_at: datetime | None
+    items_subtotal: Decimal           # the food total (before SnackTrack's fees)
+    delivery_area: str                # e.g. "IG1" (first half of the postcode only)
+    items: list[OwnerOrderItemOut]
+
+
+# NEW (owner orders): GET /api/owner/orders -> today's orders + the backend's clock
+# (the page uses server_time for "ready in 4 min", like the customer countdown)
+class OwnerOrdersOut(BaseModel):
+    server_time: datetime
+    orders: list[OwnerOrderOut]

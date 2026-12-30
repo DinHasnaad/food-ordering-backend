@@ -4,7 +4,8 @@
 # create_with_items (order + lines + payment in ONE transaction) and
 # mark_paid (order paid + payment succeeded in ONE transaction),
 # and (#32) set_status + list_due_to_move for the status mover,
-# and (#34) mark_cancelled (order cancelled + payment refunded in ONE transaction).
+# and (#34) mark_cancelled (order cancelled + payment refunded in ONE transaction),
+# and list_for_restaurants (the owner's Orders tab).
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -31,6 +32,20 @@ class OrderRepository(BaseRepository):
                  .options(selectinload(Order.payments), selectinload(Order.restaurant),
                           selectinload(Order.rating))      # NEW (#38): my stars on My orders
                  .order_by(Order.id.desc()))
+        return self.db.scalars(query).all()
+
+    # NEW (owner orders): the PAID orders of some restaurants since a time, newest first,
+    # with their dishes and restaurant (selectinload: 1 extra query each, no N+1).
+    # "status != pending" = never the orders that were started but not paid for.
+    def list_for_restaurants(self, restaurant_ids: list[int], since):
+        if not restaurant_ids:
+            return []
+        query = (select(Order)
+                 .where(Order.restaurant_id.in_(restaurant_ids),
+                        Order.status != "pending",
+                        Order.paid_at >= since)
+                 .options(selectinload(Order.items), selectinload(Order.restaurant))
+                 .order_by(Order.paid_at.desc()))
         return self.db.scalars(query).all()
 
     # SELECT * FROM orders

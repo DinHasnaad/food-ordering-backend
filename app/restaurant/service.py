@@ -1,13 +1,21 @@
 # restaurant/service.py (#44, #45, #46)
 # The RULES for restaurant owners managing THEIR OWN restaurants (Rules 1-6), their dishes (Rules 7-12)
 # and the restaurant photo (Rules 13-14).
-# It is GIVEN the restaurant repository, the postcode client and the photo storage (fakes in the tests).
+# NEW (owner orders): and READ-ONLY views of the orders for their restaurants (Rules 15-17).
+# The kitchen is still simulated: the status mover moves every order along by the clock, so
+# the owner watches the orders arrive and move; they don't press any buttons.
+# It is GIVEN the restaurant repository, the postcode client, the photo storage and the order
+# repository (fakes in the tests).
+
+from datetime import datetime, timezone          # NEW (owner orders)
 
 from app.models.menu_item import MenuItem      # NEW (#45)
+from app.models.order import order_number      # NEW (owner orders)
+from app.opening_hours import uk_now           # NEW (owner orders): UK time, summer time included
 from app.models.restaurant import PENDING, REJECTED, REMOVED, Restaurant
 from app.photo_storage import PhotoStorageError
 from app.postcode_client import PostcodeNotFoundError, PostcodeServiceDownError
-from app.restaurant.schemas import DishIn, RestaurantIn
+from app.restaurant.schemas import DishIn, OwnerOrderItemOut, OwnerOrderOut, OwnerOrdersOut, RestaurantIn
 
 
 class NotYourRestaurantError(Exception):     # another owner's restaurant -> 403
@@ -40,10 +48,12 @@ class BadPhotoError(Exception):              # NEW (#46): a key that isn't this 
 
 class OwnerService:
     # NEW (#46): photo_storage = PhotoStorage (S3), or None when photos are turned off
-    def __init__(self, restaurant_repo, postcode_client, photo_storage=None):
+    # NEW (owner orders): order_repo = OrderRepository (only needed for the Orders tab)
+    def __init__(self, restaurant_repo, postcode_client, photo_storage=None, order_repo=None):
         self.restaurant_repo = restaurant_repo
         self.postcode_client = postcode_client
         self.photo_storage = photo_storage
+        self.order_repo = order_repo
 
     # Rule 1: an owner only ever sees THEIR OWN restaurants (never removed ones)
     def my_restaurants(self, owner_id: int):
@@ -205,3 +215,34 @@ class OwnerService:
         restaurant.status = PENDING
         restaurant.rejection_reason = None
         return self.restaurant_repo.update(restaurant)
+
+    # Rule 15: an owner only sees the orders of THEIR OWN restaurants. With restaurant_id,
+    #          only that restaurant (missing -> 404, someone else's -> 403, as Rule 4).
+    # Rule 16: only PAID orders (an unpaid order never reaches the kitchen), from today
+    #          (since midnight UK time), newest first. Cancelled ones stay in the list,
+    #          so the kitchen can see an order was called off.
+    # Rule 17: no customer name, address or phone: the kitchen only sees the dishes,
+    #          the times and the postcode area (e.g. "IG1").
+    def my_orders(self, owner_id: int, restaurant_id: int | None = None) -> OwnerOrdersOut:
+        if restaurant_id is not None:
+            restaurant_ids = [self._own(owner_id, restaurant_id).id]          # Rule 15
+        else:
+            restaurant_ids = [r.id for r in self.my_restaurants(owner_id)]   # Rule 15
+        midnight_uk = uk_now().replace(hour=0, minute=0, second=0, microsecond=0)
+        orders = self.order_repo.list_for_restaurants(restaurant_ids, since=midnight_uk)  # Rule 16
+        return OwnerOrdersOut(
+            server_time=datetime.now(timezone.utc),
+            orders=[OwnerOrderOut(
+                id=order.id,
+                order_number=order_number(order.id),
+                restaurant_id=order.restaurant_id,
+                restaurant_name=order.restaurant.name,
+                status=order.status,
+                paid_at=order.paid_at,
+                ready_at=order.ready_at,
+                pickup_at=order.pickup_at,
+                cancelled_at=order.cancelled_at,
+                items_subtotal=order.items_subtotal,
+                delivery_area=order.delivery_postcode.split(" ")[0],          # Rule 17
+                items=[OwnerOrderItemOut.model_validate(item) for item in order.items],
+            ) for order in orders])
