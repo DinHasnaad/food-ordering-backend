@@ -94,8 +94,8 @@ from app.routers import orders
 app.include_router(orders.router)       # /api/checkout and /api/orders (#41)
 from app.routers import live
 app.include_router(live.router)         # NEW: /api/live/orders, order changes pushed live (#32)
-from app.routers import notifications
-app.include_router(notifications.router)  # NEW: /api/notifications, the bell (#35)
+# MOVED (#136): /api/notifications (the bell) is now the notification MICROSERVICE on
+# port 8001 (notification-service/ folder), not part of this API any more
 from app.routers import ratings
 app.include_router(ratings.router)      # NEW: rate a delivered order + restaurant ratings (#38)
 from app.routers import assistant

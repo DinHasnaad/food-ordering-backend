@@ -2,9 +2,10 @@
 # Starts everything SnackTrack needs on the laptop with ONE command:
 #   1. AWS SSO login (only if the old one has run out), for the S3 restaurant photos
 #   2. Docker Desktop, then waits until the Docker engine is ready
-#   3. The 6 Docker containers (Kafka, Kafka UI, MongoDB, Mailpit, knowledge-db, Redis)
+#   3. The Docker containers (Kafka, Kafka UI, MongoDB, Mailpit, knowledge-db, Redis,
+#      Prometheus, Grafana, Tempo, Loki) AND the notification microservice (#136)
 #   4. One PowerShell window per program, each with the venv already activated:
-#      API, status mover, bell notifications, emails, frontend
+#      API, status mover, emails, frontend
 #
 # Run it from the backend folder:
 #   .\scripts\start-snacktrack.ps1          -> everything
@@ -68,7 +69,9 @@ Write-Host "    Docker engine running"
 # ---------- 3. Containers ----------
 Write-Host "3/4 Starting the containers..." -ForegroundColor Cyan
 Set-Location $Backend
-docker compose up -d
+# --build (#136): rebuild the notification-service image if its code changed
+# (takes a second when nothing changed, because Docker re-uses the saved layers)
+docker compose up -d --build
 
 # ---------- 4. One window per program ----------
 # Opens a new PowerShell window that goes to a folder, sets its title, (optionally) activates
@@ -86,7 +89,8 @@ Write-Host "4/4 Opening the program windows..." -ForegroundColor Cyan
 Start-Window "1 API" $Backend "python -m uvicorn app.main:app --reload --timeout-graceful-shutdown 3" -Venv
 if (-not $Quick) {
     Start-Window "2 status mover" $Backend "python -m consumers.status_mover" -Venv
-    Start-Window "3 bell notifications" $Backend "python -m consumers.notifications" -Venv
+    # (#136) no window 3 any more: bell notifications are the notification microservice,
+    # which runs in Docker (started by docker compose above)
     Start-Window "4 emails" $Backend "python -m consumers.emails" -Venv
 }
 Start-Window "5 frontend" $Frontend "npm run dev"

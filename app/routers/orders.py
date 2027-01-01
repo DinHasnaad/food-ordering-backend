@@ -18,12 +18,7 @@ from app.repositories.user_repository import UserRepository
 from app.routers.location import postcode_breaker
 from app.postcode_client import PostcodeClient
 from app.schemas.order import (CancelOut, CheckoutQuote, DeliveryDetails, DeliveryEstimate,
-                               OrderNotificationOut, OrderOut,
-                               OrderSummary, PlacedOrderOut)
-from app.mongo import get_mongo_database
-from app.repositories.notification_repository import (NotificationRepository,
-                                                      OrderTimelineRepository)
-from app.services.notification_service import NotificationService
+                               OrderOut, OrderSummary, PlacedOrderOut)
 from app.services.cancel_service import CancelService, CannotCancelError   # NEW (#34)
 from app.services.cancel_service import OrderNotFoundError as CancelOrderNotFoundError
 from app.services.checkout_service import (CheckoutError, CheckoutService, OrderNotFoundError,
@@ -37,15 +32,6 @@ router = APIRouter(prefix="/api", tags=["Checkout and orders"])
 # ONE Kafka publisher for the whole app (#77), made once here and shared by every request,
 # so we keep one connection to Kafka instead of opening a new one for each payment
 event_publisher = KafkaEventPublisher(settings.kafka_bootstrap_servers)
-
-# NEW (#35): ONE MongoDB connection for the whole app, shared the same way
-# (MongoClient keeps a pool of connections; it doesn't connect until first used)
-mongo_db = get_mongo_database()
-
-
-def get_notification_service() -> NotificationService:
-    return NotificationService(NotificationRepository(mongo_db), OrderTimelineRepository(mongo_db))
-
 
 # Builds a CheckoutService with all the real repositories, sharing ONE database session
 # (that is what lets the order, its lines and its payment go into the same transaction),
@@ -133,17 +119,8 @@ def my_order(order_id: int,
         raise HTTPException(status_code=404, detail=str(error))
 
 
-# NEW (#35): GET /api/orders/12/notifications -> that order's notifications from MongoDB,
-# newest first. 404 if the order isn't mine (same check as GET /api/orders/12).
-@router.get("/orders/{order_id}/notifications", response_model=list[OrderNotificationOut])
-def order_notifications(order_id: int, user: dict = Depends(get_current_user),
-                        service: CheckoutService = Depends(get_checkout_service),
-                        notifications: NotificationService = Depends(get_notification_service)):
-    try:
-        order = service.get_order(user["id"], order_id)
-    except OrderNotFoundError as error:
-        raise HTTPException(status_code=404, detail=str(error))
-    return notifications.latest_for_order(user["id"], order.order_number)
+# MOVED (#136): an order's bell notifications are now served by the notification
+# microservice: GET http://localhost:8001/api/notifications/order/{order_id}
 
 
 # NEW (#34): builds a CancelService with the real order repository, the real Stripe client
