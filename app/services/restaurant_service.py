@@ -20,6 +20,29 @@ from app.photo_storage import restaurant_photo_url   # NEW (#46): owner's photo 
 MIN_SEARCH_LENGTH = 2    # NEW (#36): shorter words are ignored ("a" would match nothing useful)
 READY_FAST_COUNT = 5     # NEW (#42): how many dishes the "Ready fast near you" row shows
 
+# NEW (home diet filters): the Home page buttons and the dish labels each one means.
+# "veg" = vegetarian OR vegan dishes (a vegan dish is vegetarian too).
+DIET_BUTTONS = {
+    "veg": ["vegetarian", "vegan"],
+    "non_veg": ["non_veg"],
+}
+
+# NEW (home diet filters): search words that mean a dish LABEL, not a word in a name.
+# Each one says which column to check and which values count. The typed words are
+# tidied first (small letters, "-" and "_" become spaces), so "Non-Halal", "non halal"
+# and "non_halal" all become "non halal".
+LABEL_SEARCHES = {
+    "non halal": ("halal", ["non_halal"]),
+    "halal": ("halal", ["halal"]),
+    "non veg": ("diet", ["non_veg"]),
+    "nonveg": ("diet", ["non_veg"]),
+    "veg": ("diet", ["vegetarian", "vegan"]),
+    "veggie": ("diet", ["vegetarian", "vegan"]),
+    "vegetarian": ("diet", ["vegetarian", "vegan"]),
+    "vegan": ("diet", ["vegan"]),
+}
+MAX_LABEL_DISHES = 3     # NEW: a label search lists at most 3 dish names per restaurant
+
 
 # Raised when someone asks for a restaurant id that does not exist.
 # The router turns it into a 404.
@@ -169,10 +192,18 @@ class RestaurantService:
     # All restaurants as Home page cards, each with its open/closed badge.
     # NEW (#17): if the customer's location is given, only restaurants that
     # deliver to them are kept, nearest first, with the distance in miles.
+    # NEW Rule 22 (home diet filters): diet="veg" or "non_veg" keeps only restaurants that
+    #          have at least one such dish (not counting drinks); any other value -> 400
     def list_restaurants(self, now: datetime | None = None,
                          latitude: float | None = None,
-                         longitude: float | None = None) -> list[RestaurantCard]:
+                         longitude: float | None = None,
+                         diet: str | None = None) -> list[RestaurantCard]:
         now = now or uk_now()   # "or": use the given time, otherwise UK time right now
+        keep_ids = None         # None = keep every restaurant (no diet button pressed)
+        if diet is not None:                                                  # Rule 22
+            if diet not in DIET_BUTTONS:
+                raise UnknownFilterError(f"Unknown diet: {diet}")
+            keep_ids = set(self.restaurant_repo.dishes_with_labels(diet_types=DIET_BUTTONS[diet]))
         # "is not None" (not just "if latitude"), because 0.0 is a real latitude
         know_location = latitude is not None and longitude is not None
         cards = []
@@ -180,6 +211,8 @@ class RestaurantService:
         longest_prep = self.restaurant_repo.longest_prep_by_restaurant() if know_location else {}
         ratings = self.rating_summary()     # NEW Rule 13 (#38): all averages in ONE query
         for restaurant in self.restaurant_repo.list():
+            if keep_ids is not None and restaurant.id not in keep_ids:       # Rule 22
+                continue
             distance = None
             minutes = None
             if know_location:
@@ -235,12 +268,30 @@ class RestaurantService:
         words = words.strip()
         if len(words) < MIN_SEARCH_LENGTH:                      # Rule 14
             return []
+        label = self.label_search(words)                        # NEW Rule 23
+        if label is not None:
+            return label_results(label, self.list_restaurants(now, latitude, longitude))
         matches = self.restaurant_repo.search(words)            # Rule 15
         if not matches:
             return []
         cards = self.list_restaurants(now, latitude, longitude) # Rule 16
         return [SearchResult(**card.model_dump(), matching_dishes=matches[card.id])   # Rule 17
                 for card in cards if card.id in matches]
+
+    # NEW Rule 23 (home diet filters): a search for a dish LABEL ("non-halal", "Halal",
+    #          "veg", "vegan", ...) finds restaurants with dishes that have that label.
+    #          Full-text search can't do this: labels are not in the search words, and
+    #          "-halal" would even mean "NOT halal" to websearch_to_tsquery.
+    # Returns {restaurant id: [dish names]}, or None when the words are not a label.
+    def label_search(self, words: str) -> dict | None:
+        # tidy: small letters, "-" and "_" become spaces, extra spaces removed
+        tidy = " ".join(words.lower().replace("-", " ").replace("_", " ").split())
+        if tidy not in LABEL_SEARCHES:
+            return None                  # not a label: use the normal full-text search
+        column, values = LABEL_SEARCHES[tidy]
+        if column == "halal":
+            return self.restaurant_repo.dishes_with_labels(halal_statuses=values)
+        return self.restaurant_repo.dishes_with_labels(diet_types=values)
 
     # NEW (#42): GET /api/restaurants/ready-fast?lat=..&lng=..
     # The Home page row "Ready fast near you": the dishes with the shortest prep time.
@@ -270,3 +321,19 @@ class RestaurantService:
             if len(dishes) == count:
                 break
         return dishes
+
+
+# NEW Rule 24 (home diet filters): turn a label search into search results.
+# Same order and delivery rules as the Home page (Rule 16), and each tile lists at most
+# MAX_LABEL_DISHES dish names plus "+N more", because "veg" can match 10 dishes in one place.
+def label_results(matches: dict, cards: list[RestaurantCard]) -> list[SearchResult]:
+    results = []
+    for card in cards:
+        if card.id not in matches:
+            continue
+        names = matches[card.id]
+        shown = names[:MAX_LABEL_DISHES]                     # the first 3 (A to Z)
+        if len(names) > MAX_LABEL_DISHES:
+            shown.append(f"+{len(names) - MAX_LABEL_DISHES} more")
+        results.append(SearchResult(**card.model_dump(), matching_dishes=shown))
+    return results

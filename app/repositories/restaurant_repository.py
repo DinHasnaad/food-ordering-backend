@@ -159,6 +159,29 @@ class RestaurantRepository(BaseRepository):
                  .order_by(MenuItem.prep_minutes, MenuItem.price, MenuItem.id))
         return self.db.scalars(query).all()
 
+    # NEW (home diet filters): the AVAILABLE, approved dishes with certain labels, grouped by
+    # restaurant. Used by the Home page Veg / Non-veg buttons and by searches such as
+    # "non-halal" or "vegan". Returns {restaurant id: [dish names]}, e.g. {34: ["Bacon roll"]}.
+    # SELECT restaurant_id, name FROM menu_items
+    # WHERE is_available AND status = 'approved'
+    #   AND diet_type IN (...)          -- only when diet_types is given
+    #   AND halal_status IN (...)       -- only when halal_statuses is given
+    #   AND section <> 'Drinks'         -- a can of cola is not why someone picks "Veg"
+    # ORDER BY name
+    def dishes_with_labels(self, diet_types=None, halal_statuses=None) -> dict:
+        query = (select(MenuItem.restaurant_id, MenuItem.name)
+                 .where(MenuItem.is_available, MenuItem.status == APPROVED,
+                        MenuItem.section != "Drinks")
+                 .order_by(MenuItem.name))
+        if diet_types:
+            query = query.where(MenuItem.diet_type.in_(diet_types))
+        if halal_statuses:
+            query = query.where(MenuItem.halal_status.in_(halal_statuses))
+        matches = {}
+        for restaurant_id, dish_name in self.db.execute(query).all():
+            matches.setdefault(restaurant_id, []).append(dish_name)
+        return matches
+
     # EXTRA (#36): full-text search. Returns {restaurant id: [names of matching dishes]}.
     # websearch_to_tsquery('english', 'pizzas') turns the typed words into stems ('pizza'),
     # the same way the search_vector columns were made, so "pizzas" finds "Pizza".
