@@ -27,6 +27,12 @@ DIET_BUTTONS = {
     "non_veg": ["non_veg"],
 }
 
+# NEW (halal buttons): the Home page Halal / Non-halal buttons and the label each one means.
+HALAL_BUTTONS = {
+    "halal": ["halal"],
+    "non_halal": ["non_halal"],
+}
+
 # NEW (home diet filters): search words that mean a dish LABEL, not a word in a name.
 # Each one says which column to check and which values count. The typed words are
 # tidied first (small letters, "-" and "_" become spaces), so "Non-Halal", "non halal"
@@ -194,16 +200,30 @@ class RestaurantService:
     # deliver to them are kept, nearest first, with the distance in miles.
     # NEW Rule 22 (home diet filters): diet="veg" or "non_veg" keeps only restaurants that
     #          have at least one such dish (not counting drinks); any other value -> 400
+    # NEW Rule 25 (halal buttons): halal="halal" or "non_halal" keeps only restaurants that
+    #          have at least one such dish; any other value -> 400
+    # NEW Rule 26 (halal buttons): a diet button AND a halal button together keep only
+    #          restaurants that pass BOTH. Each is checked on its own (not on the same dish),
+    #          because veggie dishes are labelled "not_applicable", so "Veg + Halal" on one
+    #          dish would find nothing.
     def list_restaurants(self, now: datetime | None = None,
                          latitude: float | None = None,
                          longitude: float | None = None,
-                         diet: str | None = None) -> list[RestaurantCard]:
+                         diet: str | None = None,
+                         halal: str | None = None) -> list[RestaurantCard]:
         now = now or uk_now()   # "or": use the given time, otherwise UK time right now
-        keep_ids = None         # None = keep every restaurant (no diet button pressed)
+        keep_ids = None         # None = keep every restaurant (no button pressed)
         if diet is not None:                                                  # Rule 22
             if diet not in DIET_BUTTONS:
                 raise UnknownFilterError(f"Unknown diet: {diet}")
             keep_ids = set(self.restaurant_repo.dishes_with_labels(diet_types=DIET_BUTTONS[diet]))
+        if halal is not None:                                                 # Rule 25
+            if halal not in HALAL_BUTTONS:
+                raise UnknownFilterError(f"Unknown halal filter: {halal}")
+            halal_ids = set(self.restaurant_repo.dishes_with_labels(
+                halal_statuses=HALAL_BUTTONS[halal]))
+            # Rule 26: "&" = set intersection, the ids found in BOTH sets
+            keep_ids = halal_ids if keep_ids is None else keep_ids & halal_ids
         # "is not None" (not just "if latitude"), because 0.0 is a real latitude
         know_location = latitude is not None and longitude is not None
         cards = []
@@ -211,7 +231,7 @@ class RestaurantService:
         longest_prep = self.restaurant_repo.longest_prep_by_restaurant() if know_location else {}
         ratings = self.rating_summary()     # NEW Rule 13 (#38): all averages in ONE query
         for restaurant in self.restaurant_repo.list():
-            if keep_ids is not None and restaurant.id not in keep_ids:       # Rule 22
+            if keep_ids is not None and restaurant.id not in keep_ids:       # Rules 22, 25, 26
                 continue
             distance = None
             minutes = None
