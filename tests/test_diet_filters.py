@@ -1,5 +1,5 @@
 # test_diet_filters.py (home diet filters)
-# The Home page Veg / Non-veg buttons (Rule 22) and searches for a dish LABEL such as
+# The Home page Veg / Non-veg buttons (Rule 22), Halal / Non-halal buttons (Rules 25-26) and searches for a dish LABEL such as
 # "Non-Halal" or "vegan" (Rules 23-24), with a fake repository (no database).
 # Part 2 checks the REAL SQL of dishes_with_labels; it is skipped when PostgreSQL isn't running.
 
@@ -71,6 +71,46 @@ def test_no_button_lists_everything():
 def test_unknown_diet_button():
     with pytest.raises(UnknownFilterError):
         RestaurantService(FakeLabelRepository()).list_restaurants(now=MONDAY_NOON, diet="fish")
+
+
+# Rule 25: "Halal" keeps restaurants with a halal dish
+def test_halal_button():
+    cards = RestaurantService(FakeLabelRepository()).list_restaurants(now=MONDAY_NOON, halal="halal")
+    assert [card.name for card in cards] == ["Wrap Rapid"]
+
+
+# Rule 25: "Non-halal" asks only for non_halal dishes
+def test_non_halal_button():
+    repo = FakeLabelRepository()
+    cards = RestaurantService(repo).list_restaurants(now=MONDAY_NOON, halal="non_halal")
+    assert [card.name for card in cards] == ["Wrap Rapid"]
+    assert repo.label_calls == [(None, ["non_halal"])]
+
+
+# Rule 25: an unknown halal value -> UnknownFilterError (the router turns it into a 400)
+def test_unknown_halal_button():
+    with pytest.raises(UnknownFilterError):
+        RestaurantService(FakeLabelRepository()).list_restaurants(now=MONDAY_NOON, halal="kosher")
+
+
+# Rule 26: Veg + Halal together -> checked one by one, so Wrap Rapid (veggie starters
+# AND a halal wrap) stays, even though no single dish is both
+def test_veg_and_halal_together():
+    repo = FakeLabelRepository()
+    cards = RestaurantService(repo).list_restaurants(now=MONDAY_NOON, diet="veg", halal="halal")
+    assert [card.name for card in cards] == ["Wrap Rapid"]
+    assert len(repo.label_calls) == 2
+
+
+# Rule 26: a restaurant must pass BOTH buttons. Crunch Corner gets a halal dish here but
+# has no veggie food (its only veg item is a drink), so Veg + Halal drops it.
+def test_both_buttons_must_match():
+    repo = FakeLabelRepository()
+    repo.DISHES = FakeLabelRepository.DISHES + [(2, "Halal nuggets", "Mains", "non_veg", "halal")]
+    halal_only = RestaurantService(repo).list_restaurants(now=MONDAY_NOON, halal="halal")
+    both = RestaurantService(repo).list_restaurants(now=MONDAY_NOON, diet="veg", halal="halal")
+    assert len(halal_only) == 2
+    assert [card.name for card in both] == ["Wrap Rapid"]
 
 
 # Rule 23: every way of typing non-halal finds the non-halal dish

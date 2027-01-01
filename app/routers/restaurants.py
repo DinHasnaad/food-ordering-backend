@@ -56,12 +56,14 @@ def view_menu(restaurant_id: int, free_from: str | None = None,
 # "" = the prefix on its own, so the address is just /api/restaurants
 # NEW (home diet filters): GET /api/restaurants?diet=veg (or diet=non_veg) -> only
 # restaurants with at least one such dish (Rule 22). A wrong value -> 400.
+# NEW (halal buttons): &halal=halal (or halal=non_halal) works the same way (Rule 25),
+# and both together keep restaurants that pass both (Rule 26).
 @router.get("", response_model=list[RestaurantCard])
 def list_restaurants(lat: float | None = None, lng: float | None = None,
-                     diet: str | None = None,
+                     diet: str | None = None, halal: str | None = None,
                      service: RestaurantService = Depends(get_restaurant_service)):
     try:
-        return service.list_restaurants(latitude=lat, longitude=lng, diet=diet)
+        return service.list_restaurants(latitude=lat, longitude=lng, diet=diet, halal=halal)
     except UnknownFilterError as error:
         raise HTTPException(status_code=400, detail=str(error))   # 400 = bad request
 
