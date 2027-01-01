@@ -63,6 +63,11 @@ class FakeRestaurantRepository:
     def get_menu_items(self, restaurant_id):
         return [d for d in self.dishes if d.restaurant_id == restaurant_id]
 
+    # NEW (tile labels): no label rows here, so every tile has no icons (the label
+    # rules have their own tests in test_tile_labels.py)
+    def dish_label_rows(self, seafood_allergens):
+        return []
+
 
 # Rule 2: sections come in the fixed order, and empty ones are skipped
 def test_menu_sections_in_order_and_empty_skipped():

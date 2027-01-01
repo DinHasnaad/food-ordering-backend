@@ -108,6 +108,10 @@ class FakeRestaurantRepository:
     def longest_prep_by_restaurant(self):
         return {1: 7, 2: 7, 3: 7}
 
+    # NEW (tile labels): no label rows, so no icons (tested in test_tile_labels.py)
+    def dish_label_rows(self, seafood_allergens):
+        return []
+
     def list(self):
         return [
             make_restaurant(1, "Far Away", 51.5600, -0.1400, 3),     # about 1.3 miles north
@@ -143,6 +147,10 @@ def test_no_location_shows_all_without_distance():
 class FakeQuickSlowRepository:
     def longest_prep_by_restaurant(self):
         return {1: 7, 2: 12, 3: 7}
+
+    # NEW (tile labels): no label rows, so no icons
+    def dish_label_rows(self, seafood_allergens):
+        return []
 
     def list(self):
         return [
