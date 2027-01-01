@@ -1,0 +1,19 @@
+# requirements.txt (notification-service)
+# ONLY what this service needs (the main API's requirements.txt has ~150 packages).
+# A smaller list = a smaller, faster Docker image with fewer things that can have security holes.
+fastapi==0.165.1
+uvicorn==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+PyJWT==2.15.1
+pymongo==4.20.3
+kafka-python==3.0.13
+prometheus_client==0.27.0
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-instrumentation-logging==0.67b2
+# Only for the tests (TestClient and pytest), not needed to run the service
+httpx2==2.18.1
+pytest==9.2.0
