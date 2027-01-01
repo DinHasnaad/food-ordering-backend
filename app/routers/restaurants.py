@@ -54,10 +54,16 @@ def view_menu(restaurant_id: int, free_from: str | None = None,
 # deliver to that location, nearest first, each with distance_miles.
 # lat and lng are optional ("= None"), so the old address still works.
 # "" = the prefix on its own, so the address is just /api/restaurants
+# NEW (home diet filters): GET /api/restaurants?diet=veg (or diet=non_veg) -> only
+# restaurants with at least one such dish (Rule 22). A wrong value -> 400.
 @router.get("", response_model=list[RestaurantCard])
 def list_restaurants(lat: float | None = None, lng: float | None = None,
+                     diet: str | None = None,
                      service: RestaurantService = Depends(get_restaurant_service)):
-    return service.list_restaurants(latitude=lat, longitude=lng)
+    try:
+        return service.list_restaurants(latitude=lat, longitude=lng, diet=diet)
+    except UnknownFilterError as error:
+        raise HTTPException(status_code=400, detail=str(error))   # 400 = bad request
 
 
 # NEW (#36): GET /api/restaurants/search?q=pizza -> restaurants matching "pizza",
