@@ -40,12 +40,43 @@ This repo is the **backend** (FastAPI + PostgreSQL + Kafka). The frontend lives 
 **Engineering**
 
 - Layers: route, service (numbered business rules), repository (database)
-- Event-driven with Kafka: 3 consumers (status mover, notifications, emails), 3 tries then a dead-letter topic
+- **Monolith + one microservice**: the main API (`app/`) plus the **notification microservice** (`notification-service/`) with its own database, API and container (see Architecture below)
+- Event-driven with Kafka: status mover, emails and the notification service each read every order event, 3 tries then a dead-letter topic
 - Design for failure: circuit breakers, friendly 503s, consumers catch up after a restart (see the table below)
 - Security: JWT access + refresh tokens, roles, CSRF tokens, rate limits, security headers, CORS
 - Observability: metrics (Prometheus), traces (OpenTelemetry + Tempo) and logs (Loki), all in Grafana
 - AI quality: LangSmith tracing and a Ragas evaluation with a 0.70 pass mark
-- About 350 pytest tests
+- About 360 pytest tests (346 main API + 17 notification service)
+
+## Architecture: a modular monolith plus one microservice
+
+SnackTrack is mostly a **modular monolith**: one main API (`app/`) split into clear layers and folders, with one PostgreSQL database for users, menus, orders and money. The bell notifications are a separate **microservice** (`notification-service/`). The two never call each other: they only talk through **Kafka events**.
+
+```
+ React frontend (5173)
+    │  most pages                          │  the bell 🔔
+    ▼                                      ▼
+ Main API  app/  (port 8000)          Notification service  notification-service/  (port 8001)
+ monolith: orders, payments,          microservice: own FastAPI app, own Dockerfile,
+ menus, owner, admin, assistant       own requirements.txt, checks the same JWT
+    │                                      ▲
+    │ publishes order_paid,                │ reads every order event
+    │ order_preparing ...                  │ (own consumer group)
+    └──────────►  Kafka topic "food-orders" ─┘
+    │                                      │
+ PostgreSQL (orders, money)           MongoDB database snacktrack_notifications
+                                      (only this service uses it)
+```
+
+|             | Main API (monolith)          | Notification service (microservice)                                 |
+| ----------- | ---------------------------- | ------------------------------------------------------------------- |
+| Code        | `app/`                       | `notification-service/notifications/` (imports nothing from `app/`) |
+| Database    | PostgreSQL                   | its own MongoDB database                                            |
+| API         | port 8000                    | port 8001, `/api/notifications`                                     |
+| Runs as     | Python program on the laptop | Docker container (`docker compose`)                                 |
+| If it stops | the shop stops               | only the bell stops; it catches up from Kafka when it starts again  |
+
+**Why not split everything?** Orders, payments, menus and the owner pages share the same tables and need one database transaction at checkout. Splitting them would mean a database per service and distributed transactions (sagas) for a one-person project. The bell was the right first microservice: it owns its own data and only needs events. The next candidate would be emails, the same way.
 
 ## Customer journey (happy path)
 
@@ -145,15 +176,17 @@ You need Python, PostgreSQL (database `food_ordering`), Docker Desktop and Node.
    python -m app.assistant.ingest
    ```
 
-5. Start everything with one command (API, 3 consumers and the frontend, each in its own window). `-Quick` starts only the API and the frontend:
+5. Copy `notification-service/.env.example` to `notification-service/.env` and set the same `JWT_SECRET_KEY` as the main `.env`.
+
+6. Start everything with one command (the Docker containers including the notification service, then the API, 2 consumers and the frontend, each in its own window). `-Quick` starts only the API and the frontend:
 
    ```
    .\scripts\start-snacktrack.ps1
    ```
 
-   Or by hand: `python -m uvicorn app.main:app --reload --timeout-graceful-shutdown 3`, `python -m consumers.status_mover`, `python -m consumers.notifications`, `python -m consumers.emails`.
+   Or by hand: `python -m uvicorn app.main:app --reload --timeout-graceful-shutdown 3`, `python -m consumers.status_mover`, `python -m consumers.emails`, and `docker compose up -d --build notification-service` for the bell.
 
-6. Run the tests: `python -m pytest`. The assistant's quality check: `python -m evaluation.run_ragas` (needs `requirements-eval.txt`, about 5 minutes).
+7. Run the tests: `python -m pytest` (main API) and `python -m pytest notification-service` (the microservice). The assistant's quality check: `python -m evaluation.run_ragas` (needs `requirements-eval.txt`, about 5 minutes).
 
 **Test payments:** card `4242 4242 4242 4242` always succeeds and `4000 0000 0000 0002` is always declined. Use any future expiry date and any 3-digit security code.
 
@@ -161,6 +194,7 @@ You need Python, PostgreSQL (database `food_ordering`), Docker Desktop and Node.
 | -------------------------- | ------------------------------ |
 | http://localhost:5173      | SnackTrack (frontend)          |
 | http://127.0.0.1:8000/docs | API docs (Swagger)             |
+| http://127.0.0.1:8001/docs | Notification service docs      |
 | http://localhost:8085      | Kafka UI (topics and messages) |
 | http://localhost:8025      | Mailpit (the order emails)     |
 | http://localhost:3000      | Grafana (admin / admin)        |
@@ -169,27 +203,28 @@ You need Python, PostgreSQL (database `food_ordering`), Docker Desktop and Node.
 
 Route (takes the request) → Service (business rules, numbered "Rule 1", "Rule 2" ...) → Repository (talks to the database). Outside services (Stripe, OS, OpenRouteService, postcodes.io, S3) each have their own client file behind a circuit breaker.
 
-| Folder              | What is in it                                                               |
-| ------------------- | --------------------------------------------------------------------------- |
-| `app/routers/`      | Customer routes (auth, restaurants, cart, orders, map, live stream, health) |
-| `app/services/`     | Business rules (checkout, cancel, status, route, emails, search ...)        |
-| `app/repositories/` | Database queries (PostgreSQL and MongoDB)                                   |
-| `app/restaurant/`   | Restaurant owner routes, rules and schemas                                  |
-| `app/admin/`        | Admin approvals, fee settings and System health                             |
-| `app/assistant/`    | Ask SnackTrack: knowledge store, tools, LangGraph agent                     |
-| `consumers/`        | Kafka consumers: status mover, notifications, emails                        |
-| `alembic/`          | Database migrations (tables and sample data)                                |
-| `knowledge/`        | The assistant's policy documents                                            |
-| `evaluation/`       | Ragas questions and the evaluation script                                   |
-| `observability/`    | Prometheus, Grafana, Tempo and Loki set-up files                            |
-| `tests/`            | pytest tests (fakes for outside services)                                   |
+| Folder                  | What is in it                                                               |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `app/routers/`          | Customer routes (auth, restaurants, cart, orders, map, live stream, health) |
+| `app/services/`         | Business rules (checkout, cancel, status, route, emails, search ...)        |
+| `app/repositories/`     | Database queries (PostgreSQL and MongoDB)                                   |
+| `app/restaurant/`       | Restaurant owner routes, rules and schemas                                  |
+| `app/admin/`            | Admin approvals, fee settings and System health                             |
+| `app/assistant/`        | Ask SnackTrack: knowledge store, tools, LangGraph agent                     |
+| `consumers/`            | Kafka consumers: status mover, emails                                       |
+| `notification-service/` | The notification MICROSERVICE (own app, tests, Dockerfile, README)          |
+| `alembic/`              | Database migrations (tables and sample data)                                |
+| `knowledge/`            | The assistant's policy documents                                            |
+| `evaluation/`           | Ragas questions and the evaluation script                                   |
+| `observability/`        | Prometheus, Grafana, Tempo and Loki set-up files                            |
+| `tests/`                | pytest tests (fakes for outside services)                                   |
 
 ### One order, start to finish
 
 1. **Checkout** (`checkout_service.py`): the order, its dishes and the Stripe payment are saved in one transaction, and the countdown times are worked out.
 2. **Payment confirmed** (`routers/orders.py`): Stripe says yes, the cart is emptied and an `order_paid` event goes to Kafka (topic `food-orders`).
 3. **Status mover** (`consumers/status_mover.py`): plans the rider's route (`route_service.py`), then moves the order to Preparing, Out for delivery and Delivered at the saved times, sending an event each time.
-4. **Notifications and emails** (`consumers/notifications.py`, `consumers/emails.py`): write the bell message to MongoDB and send the emails.
+4. **Notifications and emails**: the notification microservice (`notification-service/notifications/consumer.py`) writes the bell message to its own MongoDB database, and `consumers/emails.py` sends the emails.
 5. **Live page** (`live_updates.py`, `routers/live.py`): every event is pushed to the open order page, which reloads straight away.
 
 ## Where it runs
@@ -201,20 +236,21 @@ Route (takes the request) → Service (business rules, numbered "Rule 1", "Rule 
 
 SnackTrack is built so that one part failing does not take the whole shop down (design for failure). The admin's **System health** page (`/admin/health`) shows which part is down, what customers notice and what to do.
 
-| Part that fails                                        | What customers notice                                  | How the app copes                                                                                                                  | What to do                                                                   |
-| ------------------------------------------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| PostgreSQL (main database)                             | Can't log in, browse or pay                            | Friendly 503 "please try again in a minute"; reconnects by itself when it is back (`pool_pre_ping`)                                | Start PostgreSQL. On AWS: RDS Multi-AZ fails over to a standby automatically |
-| Kafka                                                  | Live ticks, bell and emails are late                   | Orders save and payments still succeed; events are sent when Kafka is back                                                         | `docker compose up -d kafka`                                                 |
-| A Kafka consumer (status mover, notifications, emails) | Its part stops (orders don't move, no bell, no emails) | The API keeps working; the consumer catches up on missed events when it starts                                                     | Start the consumer again                                                     |
-| One bad event                                          | Nothing (other orders carry on)                        | Retried 3 times, then kept on the dead-letter topic                                                                                | Kafka UI, topic `food-orders-dead-letter`: read the error, fix, send again   |
-| MongoDB                                                | No new bell messages                                   | Pages still load; the bell shows nothing new                                                                                       | `docker compose up -d mongodb`                                               |
-| Redis                                                  | Forgot password doesn't work                           | Clear 503 message; everything else works                                                                                           | `docker compose up -d redis`                                                 |
-| Stripe                                                 | Can't pay right now                                    | 503 "try again"; nothing saved or charged. A payment taken but not saved is checked with Stripe again, so nothing is charged twice | Check the Stripe status page / dashboard                                     |
-| postcodes.io / OS Places                               | Less exact addresses                                   | Circuit breaker stops calling it; falls back to the postcode area                                                                  | Nothing; it recovers by itself                                               |
-| OpenRouteService (rider route)                         | The map shows a straight line instead of the streets   | Circuit breaker; route source saved as "straight", the rider still moves with the countdown                                        | Check `ORS_API_KEY`; new orders get the street route again                   |
-| OS Maps API (map pictures)                             | Grey squares on the rider map                          | Only the map tiles answer 503; the countdown, steps and rider still work                                                           | Check `OS_MAPS_API_KEY`                                                      |
-| OpenAI / knowledge database                            | The assistant is unavailable                           | Only the assistant answers 503                                                                                                     | Check the OpenAI key / `docker compose up -d knowledge-db`                   |
-| Prometheus, Grafana, Tempo or Loki                     | Nothing                                                | The app carries on; metrics, traces and logs are sent in the background and are simply missing for that time                       | `docker compose up -d`                                                       |
+| Part that fails                         | What customers notice                                | How the app copes                                                                                                                  | What to do                                                                   |
+| --------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| PostgreSQL (main database)              | Can't log in, browse or pay                          | Friendly 503 "please try again in a minute"; reconnects by itself when it is back (`pool_pre_ping`)                                | Start PostgreSQL. On AWS: RDS Multi-AZ fails over to a standby automatically |
+| Kafka                                   | Live ticks, bell and emails are late                 | Orders save and payments still succeed; events are sent when Kafka is back                                                         | `docker compose up -d kafka`                                                 |
+| A Kafka consumer (status mover, emails) | Its part stops (orders don't move, no emails)        | The API keeps working; the consumer catches up on missed events when it starts                                                     | Start the consumer again                                                     |
+| Notification service (microservice)     | The bell is empty                                    | Everything else works (it is a separate service); it catches up from Kafka when it starts                                          | `docker compose up -d notification-service`                                  |
+| One bad event                           | Nothing (other orders carry on)                      | Retried 3 times, then kept on the dead-letter topic                                                                                | Kafka UI, topic `food-orders-dead-letter`: read the error, fix, send again   |
+| MongoDB                                 | No new bell messages                                 | Pages still load; the bell shows nothing new                                                                                       | `docker compose up -d mongodb`                                               |
+| Redis                                   | Forgot password doesn't work                         | Clear 503 message; everything else works                                                                                           | `docker compose up -d redis`                                                 |
+| Stripe                                  | Can't pay right now                                  | 503 "try again"; nothing saved or charged. A payment taken but not saved is checked with Stripe again, so nothing is charged twice | Check the Stripe status page / dashboard                                     |
+| postcodes.io / OS Places                | Less exact addresses                                 | Circuit breaker stops calling it; falls back to the postcode area                                                                  | Nothing; it recovers by itself                                               |
+| OpenRouteService (rider route)          | The map shows a straight line instead of the streets | Circuit breaker; route source saved as "straight", the rider still moves with the countdown                                        | Check `ORS_API_KEY`; new orders get the street route again                   |
+| OS Maps API (map pictures)              | Grey squares on the rider map                        | Only the map tiles answer 503; the countdown, steps and rider still work                                                           | Check `OS_MAPS_API_KEY`                                                      |
+| OpenAI / knowledge database             | The assistant is unavailable                         | Only the assistant answers 503                                                                                                     | Check the OpenAI key / `docker compose up -d knowledge-db`                   |
+| Prometheus, Grafana, Tempo or Loki      | Nothing                                              | The app carries on; metrics, traces and logs are sent in the background and are simply missing for that time                       | `docker compose up -d`                                                       |
 
 ## Observability (see what the app is doing)
 
@@ -228,13 +264,13 @@ When something goes wrong, three kinds of data answer three questions. Grafana s
 
 Everything runs in Docker (`docker compose up -d`) and is set up from files in `observability/` (provisioning), so the dashboard, data sources and alerts appear with no clicking.
 
-| What                     | Address                            | Notes                                                                                     |
-| ------------------------ | ---------------------------------- | ----------------------------------------------------------------------------------------- |
-| Grafana                  | http://localhost:3000              | Opens on the "SnackTrack API" dashboard. Click **Sign in** (admin / admin) to use Explore |
-| Prometheus               | http://localhost:9090              | **Status > Targets** shows the 4 programs it reads (API + 3 consumers)                    |
-| API health               | http://localhost:8000/health       | PostgreSQL, Kafka, MongoDB, Redis: `ok` or `degraded` (503 if PostgreSQL is down)         |
-| API metrics              | http://localhost:8000/metrics      | Raw numbers that Prometheus reads every 15 seconds                                        |
-| Admin System health page | http://localhost:5173/admin/health | The same health in plain English, with what to do (admin login)                           |
+| What                     | Address                            | Notes                                                                                                |
+| ------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Grafana                  | http://localhost:3000              | Opens on the "SnackTrack API" dashboard. Click **Sign in** (admin / admin) to use Explore            |
+| Prometheus               | http://localhost:9090              | **Status > Targets** shows the 4 programs it reads (API, status mover, emails, notification service) |
+| API health               | http://localhost:8000/health       | PostgreSQL, Kafka, MongoDB, Redis: `ok` or `degraded` (503 if PostgreSQL is down)                    |
+| API metrics              | http://localhost:8000/metrics      | Raw numbers that Prometheus reads every 15 seconds                                                   |
+| Admin System health page | http://localhost:5173/admin/health | The same health in plain English, with what to do (admin login)                                      |
 
 Switch traces and logs on in `.env` (empty = off, which is what the tests use):
 
@@ -247,7 +283,7 @@ LOKI_URL=http://localhost:3100
 
 1. Pay for an order in SnackTrack.
 2. Grafana > **Explore** > pick **Tempo** > **TraceQL**, type `{ name =~ ".*confirm-payment" }`, press Shift+Enter.
-3. Click the newest **Trace ID**. The waterfall shows the API request, every SQL query, the Kafka publish and the 3 consumers, all in one trace. The trace ID travels in the Kafka message header `traceparent`.
+3. Click the newest **Trace ID**. The waterfall shows the API request, every SQL query, the Kafka publish, the status mover, emails and the notification service, all in one trace (two services, one trace). The trace ID travels in the Kafka message header `traceparent`.
 4. Click any row, then **Related logs**: the log lines of all 4 programs for this order (same trace ID).
 5. From a log line in Loki, **Open trace in Tempo** goes back to the trace.
 

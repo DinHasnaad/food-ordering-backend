@@ -28,20 +28,21 @@ docker compose up -d
 docker compose ps
 ```
 
-All 10 should say **running**:
+All 11 should say **running**:
 
-| Container               | What for                                      | Open in browser                    |
-| ----------------------- | --------------------------------------------- | ---------------------------------- |
-| snacktrack-kafka        | order events                                  | -                                  |
-| snacktrack-kafka-ui     | see topics/messages                           | http://localhost:8085              |
-| snacktrack-mongodb      | bell notifications + timeline                 | Compass: mongodb://localhost:27017 |
-| snacktrack-redis        | forgot-password codes                         | -                                  |
-| snacktrack-mailpit      | fake email inbox                              | http://localhost:8025              |
-| snacktrack-knowledge-db | RAG assistant (pgvector, port 5433)           | -                                  |
-| snacktrack-prometheus   | metrics (reads the API + 3 consumers)         | http://localhost:9090              |
-| snacktrack-grafana      | dashboard, traces, logs (Sign in admin/admin) | http://localhost:3000              |
-| snacktrack-tempo        | traces (the programs send to port 4318)       | - (open traces in Grafana)         |
-| snacktrack-loki         | logs (port 3100)                              | - (open logs in Grafana)           |
+| Container                       | What for                                       | Open in browser                    |
+| ------------------------------- | ---------------------------------------------- | ---------------------------------- |
+| snacktrack-kafka                | order events                                   | -                                  |
+| snacktrack-kafka-ui             | see topics/messages                            | http://localhost:8085              |
+| snacktrack-mongodb              | bell notifications + sent emails               | Compass: mongodb://localhost:27017 |
+| snacktrack-notification-service | the notification MICROSERVICE (the bell)       | http://localhost:8001/docs         |
+| snacktrack-redis                | forgot-password codes                          | -                                  |
+| snacktrack-mailpit              | fake email inbox                               | http://localhost:8025              |
+| snacktrack-knowledge-db         | RAG assistant (pgvector, port 5433)            | -                                  |
+| snacktrack-prometheus           | metrics (API, consumers, notification service) | http://localhost:9090              |
+| snacktrack-grafana              | dashboard, traces, logs (Sign in admin/admin)  | http://localhost:3000              |
+| snacktrack-tempo                | traces (the programs send to port 4318)        | - (open traces in Grafana)         |
+| snacktrack-loki                 | logs (port 3100)                               | - (open logs in Grafana)           |
 
 The main PostgreSQL (port 5432, DB food_ordering) is the Windows install, not Docker. It starts by itself.
 If it doesn't: Start menu > **Services** > postgresql-x64-18 > Start.
@@ -52,21 +53,21 @@ If it doesn't: Start menu > **Services** > postgresql-x64-18 > Start.
 python -m pytest -q
 ```
 
-- Expect: about 350 passed, with a few skipped only if PostgreSQL or the knowledge-db is not running.
+- Expect: about 346 passed, with a few skipped only if PostgreSQL or the knowledge-db is not running.
+- The notification microservice has its own tests: `python -m pytest notification-service` (17 passed).
 - Very slow? Docker isn't running (step 1).
 - Run one file: `python -m pytest -q tests/test_rate_limits.py`
 
 ## 4. Run the app (each in its OWN PowerShell window, venv activated)
 
-| Window               | Command                                                                                              |
-| -------------------- | ---------------------------------------------------------------------------------------------------- |
-| 1 API                | `python -m uvicorn app.main:app --reload --timeout-graceful-shutdown 3` → http://127.0.0.1:8000/docs |
-| 2 status mover       | `python -m consumers.status_mover`                                                                   |
-| 3 bell notifications | `python -m consumers.notifications`                                                                  |
-| 4 emails             | `python -m consumers.emails`                                                                         |
-| 5 frontend           | `cd C:\Users\hasna\ITC-Projects\food-ordering-frontend` then `npm run dev` → http://localhost:5173   |
+| Window         | Command                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| 1 API          | `python -m uvicorn app.main:app --reload --timeout-graceful-shutdown 3` → http://127.0.0.1:8000/docs |
+| 2 status mover | `python -m consumers.status_mover`                                                                   |
+| 4 emails       | `python -m consumers.emails`                                                                         |
+| 5 frontend     | `cd C:\Users\hasna\ITC-Projects\food-ordering-frontend` then `npm run dev` → http://localhost:5173   |
 
-Only needed for the full order journey: windows 2-4 (window 2 also plans the rider's route for the map). For sign up/login/menu, window 1 + 5 is enough.
+Only needed for the full order journey: windows 2 and 4 (the bell is the notification service container) (window 2 also plans the rider's route for the map). For sign up/login/menu, window 1 + 5 is enough.
 After changing `.env` or pulling new code, close the windows and start them again: each program reads `.env` and the code only when it starts.
 
 ## 5. After pulling new code
