@@ -3,6 +3,7 @@
 #   kafka     - the message broker: carries "order paid" events from checkout to the consumers
 #   kafka-ui  - a web page to SEE the topics and messages: http://localhost:8085
 #   mongodb   - the NoSQL database for notifications and order timelines (#32, #35)
+#   notification-service - NEW: the notification MICROSERVICE (bell API on port 8001)
 #   knowledge-db - NEW (RAG): PostgreSQL WITH the pgvector extension, the vector database for
 #               the "Ask SnackTrack" assistant (port 5433, separate from the main PostgreSQL)
 #   mailpit   - a TEST email inbox. The app sends order emails to it instead of real
@@ -67,6 +68,29 @@ services:
       - "27017:27017" # MongoDB Compass connects to mongodb://localhost:27017
     volumes:
       - mongo-data:/data/db # keeps the documents when the container restarts
+
+  # NEW (microservice): the NOTIFICATION SERVICE, SnackTrack's first microservice.
+  # Its own program (notification-service/ folder), its own image (built from its Dockerfile),
+  # its own database (snacktrack_notifications in MongoDB) and its own API on port 8001.
+  # It listens to Kafka for order events and keeps the bell notifications.
+  # Start / rebuild after a code change:  docker compose up -d --build notification-service
+  notification-service:
+    build: ./notification-service
+    container_name: snacktrack-notification-service
+    ports:
+      - "8001:8001" # the bell API: http://localhost:8001/docs
+    env_file:
+      - ./notification-service/.env # JWT_SECRET_KEY (the same one as the main API)
+    environment:
+      # Inside Docker, the other containers are reached by their service NAME, not localhost
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      MONGO_URL: mongodb://mongodb:27017
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+      LOKI_URL: http://loki:3100
+    depends_on:
+      - kafka
+      - mongodb
+    restart: unless-stopped # if it ever crashes, Docker starts it again
 
   # NEW (#13): Redis, a very fast in-memory key-value store. Holds the forgot-password
   # codes: each key has an expiry, and Redis deletes it by itself after 10 minutes.
