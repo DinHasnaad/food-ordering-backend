@@ -98,6 +98,9 @@ class RestaurantCard(BaseModel):
     # NEW (#38): average stars (e.g. 4.3) and how many ratings; None + 0 = "New"
     rating_average: float | None = None
     rating_count: int = 0
+    # NEW (tile labels): the icons on the tile, in a fixed order, e.g. ["halal", "veg", "fish"].
+    # Possible values: halal, non_halal, veg, vegan, fish. Empty = no food dishes yet.
+    labels: list[str] = []
 
 
 # NEW (#36): one search result = the normal restaurant card + the dishes that matched,

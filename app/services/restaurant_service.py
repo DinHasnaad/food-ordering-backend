@@ -47,6 +47,10 @@ LABEL_SEARCHES = {
     "vegetarian": ("diet", ["vegetarian", "vegan"]),
     "vegan": ("diet", ["vegan"]),
 }
+# NEW (tile labels): the allergens that mean "fish or seafood" (names as in the allergens table)
+SEAFOOD_ALLERGENS = ["fish", "crustaceans", "molluscs"]
+# NEW (tile labels): the order the icons appear in on every tile
+TILE_LABEL_ORDER = ["halal", "non_halal", "veg", "vegan", "fish"]
 MAX_LABEL_DISHES = 3     # NEW: a label search lists at most 3 dish names per restaurant
 
 
@@ -91,6 +95,29 @@ class RestaurantService:
             return {}
         return {rid: (round(avg, 1), count)
                 for rid, (avg, count) in self.rating_repo.summary_by_restaurant().items()}
+
+    # NEW Rule 27 (tile labels): each restaurant's tile icons come from its own food
+    #          (drinks left out): "halal" / "non_halal" if it has such a dish, "veg" for a
+    #          vegetarian dish, "vegan" for a vegan dish, "fish" for a dish with a seafood
+    #          allergen. Nobody sets them by hand.
+    # NEW Rule 28 (tile labels): the icons always come in the same order (TILE_LABEL_ORDER).
+    # Returns e.g. {1: ["halal", "veg", "vegan"], 4: ["non_halal", "fish"]}
+    def tile_labels(self) -> dict[int, list[str]]:
+        found = {}   # restaurant id -> a set of labels (a set ignores duplicates)
+        for restaurant_id, diet, halal, has_seafood in self.restaurant_repo.dish_label_rows(
+                SEAFOOD_ALLERGENS):
+            labels = found.setdefault(restaurant_id, set())
+            if halal in ("halal", "non_halal"):      # "not_applicable" gives no icon
+                labels.add(halal)
+            if diet == "vegetarian":
+                labels.add("veg")
+            if diet == "vegan":
+                labels.add("vegan")
+            if has_seafood:
+                labels.add("fish")
+        # Rule 28: turn each set into a list in the fixed order
+        return {restaurant_id: [label for label in TILE_LABEL_ORDER if label in labels]
+                for restaurant_id, labels in found.items()}
 
     # Build the menu page data for one restaurant
     # "now" can be given by a test; normally it is None and we use the UK time right now
@@ -230,6 +257,7 @@ class RestaurantService:
         # NEW (#72): each restaurant's longest dish prep time, fetched ONCE for all of them
         longest_prep = self.restaurant_repo.longest_prep_by_restaurant() if know_location else {}
         ratings = self.rating_summary()     # NEW Rule 13 (#38): all averages in ONE query
+        labels = self.tile_labels()         # NEW Rule 27 (tile labels): all labels in ONE query
         for restaurant in self.restaurant_repo.list():
             if keep_ids is not None and restaurant.id not in keep_ids:       # Rules 22, 25, 26
                 continue
@@ -262,6 +290,7 @@ class RestaurantService:
                     is_quick=(minutes <= QUICK_MINUTES) if minutes is not None else None,
                     rating_average=average,     # NEW (#38)
                     rating_count=count,         # NEW (#38)
+                    labels=labels.get(restaurant.id, []),   # NEW Rule 27 (tile labels)
                 )
             )
         # Rule 7: nearest first (only when we know the location)

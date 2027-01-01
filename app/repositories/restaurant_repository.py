@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload   # NEW (#53, #55): selectinload
 
 from app.models.allergen import Allergen          # NEW (#45): the owner ticks allergens by name
+from app.models.allergen import menu_item_allergens   # NEW (tile labels): the dish-allergen link table
 from app.models.menu_item import MenuItem
 from app.models.restaurant import APPROVED, PENDING, REMOVED, Restaurant   # CHANGED (#47): + PENDING
 from app.repositories.base import BaseRepository
@@ -44,6 +45,27 @@ class RestaurantRepository(BaseRepository):
                  .where(MenuItem.is_available, MenuItem.status == APPROVED)
                  .group_by(MenuItem.restaurant_id))
         return {restaurant_id: longest for restaurant_id, longest in self.db.execute(query).all()}
+
+    # NEW (tile labels): the label mix of every restaurant's AVAILABLE, approved food, in ONE
+    # query (drinks left out, the same as the Home page buttons). One row per DIFFERENT mix:
+    #   (restaurant id, diet_type, halal_status, has_seafood)
+    # e.g. (1, "non_veg", "halal", False), (1, "vegetarian", "not_applicable", False)
+    # has_seafood = the dish lists fish, crustaceans or molluscs as an allergen.
+    # SELECT DISTINCT restaurant_id, diet_type, halal_status,
+    #        id IN (SELECT menu_item_id FROM menu_item_allergens JOIN allergens ...
+    #               WHERE allergens.name IN ('fish', 'crustaceans', 'molluscs'))
+    # FROM menu_items WHERE is_available AND status = 'approved' AND section <> 'Drinks'
+    def dish_label_rows(self, seafood_allergens):
+        # the ids of dishes with a seafood allergen (a "subquery": a SELECT inside a SELECT)
+        seafood_dish_ids = (select(menu_item_allergens.c.menu_item_id)
+                            .join(Allergen, Allergen.id == menu_item_allergens.c.allergen_id)
+                            .where(Allergen.name.in_(seafood_allergens)))
+        query = (select(MenuItem.restaurant_id, MenuItem.diet_type, MenuItem.halal_status,
+                        MenuItem.id.in_(seafood_dish_ids))
+                 .where(MenuItem.is_available, MenuItem.status == APPROVED,
+                        MenuItem.section != "Drinks")
+                 .distinct())   # DISTINCT = each mix once, not once per dish
+        return [tuple(row) for row in self.db.execute(query).all()]
 
     # INSERT a new restaurant (used later by the owner story #44)
     def add(self, restaurant: Restaurant):
