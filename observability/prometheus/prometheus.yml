@@ -20,13 +20,15 @@ scrape_configs:
         labels:
           program: api
 
-  # The 3 Kafka consumers, each on its own port (CONSUMER_METRICS_PORTS in app/metrics.py)
+  # The Kafka consumers, each on its own port (CONSUMER_METRICS_PORTS in app/metrics.py)
   - job_name: snacktrack-consumers
     static_configs:
       - targets: ["host.docker.internal:9101"]
         labels:
           program: status-mover
-      - targets: ["host.docker.internal:9102"]
+      # CHANGED (#136): the notification MICROSERVICE runs in Docker, next to Prometheus,
+      # so Prometheus reaches it by its compose service name (its /metrics is on port 8001)
+      - targets: ["notification-service:8001"]
         labels:
           program: notifications
       - targets: ["host.docker.internal:9103"]

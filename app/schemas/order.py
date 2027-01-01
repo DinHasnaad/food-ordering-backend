@@ -136,25 +136,8 @@ class PlacedOrderOut(OrderOut):
     client_secret: str
 
 
-# NEW (#35): one notification for an order, from MongoDB (the bell message on the order page)
-class OrderNotificationOut(BaseModel):
-    message: str
-    created_at: datetime
-
-
-# NEW (#35): one notification in the bell's list
-class BellNotificationOut(BaseModel):
-    order_id: int               # for the link to that order's page
-    order_number: str           # e.g. "ST-10012"
-    message: str
-    read: bool
-    created_at: datetime
-
-
-# NEW (#35): GET /api/notifications -> the red number + the latest notifications
-class BellOut(BaseModel):
-    unread_count: int
-    notifications: list[BellNotificationOut]
+# MOVED (#136): the bell's schemas (BellOut, BellNotificationOut, OrderNotificationOut)
+# now live in the notification microservice: notification-service/notifications/schemas.py
 
 
 # NEW (#128): one point on the rider map, e.g. the restaurant or the customer's door

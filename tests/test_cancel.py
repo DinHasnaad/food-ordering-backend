@@ -159,14 +159,16 @@ def test_can_cancel_for_the_button():
     assert can_cancel(make_order("cancelled"), PAID_AT) is False
 
 
-# Rule 6 + the bell (#35): the order_cancelled event becomes a "cancelled" message
-def test_cancelled_event_gives_a_bell_message():
-    from tests.test_notifications import make_service as make_notification_service
+# Rule 6: cancelling sends an order_cancelled event with everything the notification
+# microservice needs for its bell message (CHANGED #136: the bell message itself is now
+# tested in notification-service/tests/test_bell_rules.py)
+def test_cancelled_event_has_what_the_bell_needs():
     order = make_order("preparing")
     service = make_service(order, 1)
     service.cancel_order(4, 19)
     _, event = service.event_publisher.events[0]
-    notifications = make_notification_service()
-    assert notifications.handle_event(event) is True
-    assert notifications.notification_repo.added[0]["message"] == (
-        "Order ST-10019 was cancelled. Your money is on its way back to your card.")
+    assert event["event"] == "order_cancelled"
+    assert event["status"] == "cancelled"
+    assert event["order_number"] == "ST-10019"
+    assert event["user_id"] == 4
+    assert "restaurant_name" in event and "at" in event

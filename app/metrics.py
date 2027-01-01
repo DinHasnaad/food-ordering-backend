@@ -30,7 +30,9 @@ STARTED_AT = datetime.now(timezone.utc)
 # NEW (step 44, moved here from consumers/runner.py): the port of each Kafka consumer's
 # metrics page (http://127.0.0.1:<port>/metrics). The runner STARTS these pages; the
 # System health page READS them to see if each consumer is running.
-CONSUMER_METRICS_PORTS = {"status-mover": 9101, "notifications": 9102, "emails": 9103}
+# CHANGED (#136): "notifications" is now the notification MICROSERVICE, whose metrics page
+# is on its own API port 8001 (http://localhost:8001/metrics), not a consumer port.
+CONSUMER_METRICS_PORTS = {"status-mover": 9101, "notifications": 8001, "emails": 9103}
 
 # ---- Technical metrics: every API request ----
 # How many requests, per method, endpoint and status code. Errors = status 4xx/5xx,

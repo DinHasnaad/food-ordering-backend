@@ -45,8 +45,8 @@ SERVICES = [
      "impact": "Orders still save and payments still work, but live ticks, the bell and "
                "emails stop. Orders stay at Paid.",
      "action": "Start Kafka (docker compose up -d kafka). Waiting events are delivered when it is back."},
-    {"key": "mongodb", "name": "Notifications (MongoDB)",
-     "job": "Keeps the bell messages and each order's timeline.",
+    {"key": "mongodb", "name": "Bell and email records (MongoDB)",
+     "job": "Keeps the bell messages, each order's timeline and which emails were sent.",
      "impact": "The bell shows nothing new. Orders, payments and the countdown still work.",
      "action": "Start MongoDB (docker compose up -d mongodb)."},
     {"key": "redis", "name": "Reset codes (Redis)",
@@ -58,10 +58,12 @@ SERVICES = [
      "impact": "Paid orders do not move to the next step, so the order page looks stuck.",
      "action": "Run python -m consumers.status_mover (or the start script). "
                "It catches up on the orders it missed."},
-    {"key": "notifications", "name": "Bell messages (notifications consumer)",
-     "job": "Writes a bell message for each order change.",
-     "impact": "No new bell messages. Orders still move on.",
-     "action": "Run python -m consumers.notifications (or the start script)."},
+    # CHANGED (#136): the bell is now its own microservice (port 8001)
+    {"key": "notifications", "name": "Bell messages (notification microservice)",
+     "job": "Its own service: turns each order change into a bell message.",
+     "impact": "No new bell messages and the bell is empty. Orders still move on.",
+     "action": "Run docker compose up -d notification-service. "
+               "It catches up on the order changes it missed."},
     {"key": "emails", "name": "Order emails (emails consumer)",
      "job": "Sends 'Order confirmed' and 'Delivered' emails.",
      "impact": "Customers get no order emails. Orders still move on.",
